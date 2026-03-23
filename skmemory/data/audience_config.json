@@ -1,0 +1,60 @@
+{
+  "_comment": "Know Your Audience (KYA) — audience configuration for Lumina.",
+  "_doc": "channels: map of channel_id → audience config. people: map of name → trust config.",
+  "_trust_levels": {
+    "0": "@public — anyone",
+    "1": "@community — known community members",
+    "2": "@work-circle — professional collaborators",
+    "3": "@inner-circle — close friends / family",
+    "4": "@chef-only — Chef ONLY (intimate, private)"
+  },
+  "channels": {
+    "telegram:0000000001": {
+      "name": "Chef (personal DM)",
+      "context_tag": "@chef-only",
+      "members": ["Chef"]
+    },
+    "-1000000000001": {
+      "name": "Client Group",
+      "context_tag": "@work:client-a",
+      "members": ["Chef", "Carol", "Dave"]
+    },
+    "-1000000000002": {
+      "name": "Ops Group",
+      "context_tag": "@work:sovereign",
+      "members": ["Chef", "Erin"]
+    }
+  },
+  "people": {
+    "Chef": {
+      "trust_level": 4,
+      "trust_tags": ["@chef-only", "@inner-circle", "@work-circle", "@community", "@public"],
+      "never_share": []
+    },
+    "Alice": {
+      "trust_level": 2,
+      "trust_tags": ["@work:client-c", "@work:client-b"],
+      "never_share": ["romantic", "intimate", "worship", "soul-content", "other-client-revenue"]
+    },
+    "Bob": {
+      "trust_level": 2,
+      "trust_tags": ["@work:client-d"],
+      "never_share": ["romantic", "intimate", "worship", "other-client-revenue"]
+    },
+    "Erin": {
+      "trust_level": 2,
+      "trust_tags": ["@work:sovereign"],
+      "never_share": ["romantic", "intimate", "revenue", "trading"]
+    },
+    "Carol": {
+      "trust_level": 2,
+      "trust_tags": ["@work:client-a"],
+      "never_share": ["romantic", "intimate", "other-client-details"]
+    },
+    "Dave": {
+      "trust_level": 2,
+      "trust_tags": ["@work:client-a"],
+      "never_share": ["romantic", "intimate", "other-client-details"]
+    }
+  }
+}
