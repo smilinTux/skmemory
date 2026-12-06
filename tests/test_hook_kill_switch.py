@@ -115,3 +115,56 @@ def test_legacy_shell_hooks_exit_before_cli_and_print_nothing(tmp_path):
         assert result.returncode == 0, wrapper.name
         assert result.stdout == result.stderr == "", wrapper.name
     assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    ("value", "harness", "disabled"),
+    [
+        (None, "claude", False),
+        (None, "codex", False),
+        (None, "opencode", False),
+        (None, "generic", False),
+        (None, "pi", True),
+        ("off", "claude", True),
+        ("off", "pi", True),
+        ("on", "pi", False),
+        ("ON", "pi", False),
+        ("", "pi", True),
+    ],
+)
+def test_hooks_default_on_for_manual_harnesses_and_off_for_pi(monkeypatch, value, harness, disabled):
+    """Manual harnesses capture by default; Pi (fleet agents) is off unless SKMEMORY_HOOKS=on."""
+    if value is None:
+        monkeypatch.delenv("SKMEMORY_HOOKS", raising=False)
+    else:
+        monkeypatch.setenv("SKMEMORY_HOOKS", value)
+    assert hook_cli.hooks_disabled(harness) is disabled
+
+
+@pytest.mark.parametrize("event", hook_cli.EVENTS)
+def test_pi_hook_is_silent_by_default(monkeypatch, event):
+    """With SKMEMORY_HOOKS unset, a Pi hook does no work at all."""
+    monkeypatch.delenv("SKMEMORY_HOOKS", raising=False)
+    out = io.StringIO()
+    with (
+        patch.object(hook_cli, "read_stdin_json") as read_stdin,
+        patch.object(hook_cli, "_save_event") as save_event,
+        patch.object(hook_cli, "_context_event") as context_event,
+    ):
+        assert hook_cli.run_hook(event, "pi", stdin=io.StringIO("{}"), out=out) == 0
+    read_stdin.assert_not_called()
+    save_event.assert_not_called()
+    context_event.assert_not_called()
+    assert out.getvalue() == ""
+
+
+def test_status_marks_installed_pi_hooks_off(monkeypatch, tmp_path):
+    """hooks status shows an installed Pi extension as inactive by default."""
+    from skmemory import hook_install
+
+    ext = tmp_path / "skmemory-context.ts"
+    ext.write_text("// " + hook_install.MANAGED_MARK + "\n")
+    monkeypatch.delenv("SKMEMORY_HOOKS", raising=False)
+    monkeypatch.setattr(hook_install, "pi_extension_path", lambda: ext)
+    st = hook_install.status("pi")["pi"]
+    assert st["state"] == "installed" and st["active"] is False
