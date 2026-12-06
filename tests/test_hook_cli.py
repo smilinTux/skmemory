@@ -641,3 +641,46 @@ def test_mcp_pre_compact_single_memory_and_replay_guard(tmp_path, monkeypatch):
     assert "skipped" in call()
     assert len(store.list_memories(limit=50)) == 1
     assert store.decompose_min_length < 10**9
+
+
+def test_persist_calls_get_store_with_its_real_signature(monkeypatch, tmp_path):
+    """The detached persist child must call cli._get_store in a way its current
+    signature accepts. A stale positional call raised TypeError inside a bare
+    except, so every hook-driven session save was silently dropped."""
+    import inspect
+
+    from skmemory import cli
+
+    real_sig = inspect.signature(cli._get_store)
+    saved = []
+
+    class FakeStore:
+        decompose_min_length = 0
+
+        def snapshot(self, **kw):
+            saved.append(kw)
+
+    def fake_get_store(*args, **kwargs):
+        real_sig.bind(*args, **kwargs)  # raises TypeError on a stale call
+        return FakeStore()
+
+    monkeypatch.delenv("SKMEMORY_HOOKS", raising=False)
+    monkeypatch.setattr(cli, "_get_store", fake_get_store)
+    monkeypatch.setattr(hook_cli.tempfile, "gettempdir", lambda: str(tmp_path))
+    payload = tmp_path / "payload.json"
+    payload.write_text(
+        json.dumps(
+            {
+                "agent": "probe",
+                "snapshot": {
+                    "title": "Session abc ended (probe, 1 turns)",
+                    "content": "probe",
+                    "tags": ["session-end"],
+                    "source": "hook:session-end",
+                },
+            }
+        )
+    )
+
+    assert hook_cli.persist(str(payload)) == 0
+    assert [s["source"] for s in saved] == ["hook:session-end"]

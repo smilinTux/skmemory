@@ -264,7 +264,7 @@ def persist(path: str) -> int:
             from .cli import _get_store
             from .models import MemoryLayer, MemoryRole
 
-            store = _get_store(None, None, None, None, no_vector=True)
+            store = _get_store(no_vector=True)
             if snap.get("no_decompose"):
                 # a flush is one memory, not a parent plus chunk children
                 store.decompose_min_length = 10**9
