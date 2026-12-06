@@ -50,9 +50,25 @@ JSON_HARNESSES = ("claude", "codex")
 EDIT_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "write", "edit", "apply_patch"}
 
 
-def hooks_disabled() -> bool:
-    """Return whether every SKMemory lifecycle hook is disabled."""
-    return os.environ.get("SKMEMORY_HOOKS") == "off"
+# Harnesses whose hooks are off unless SKMEMORY_HOOKS=on. Pi runs the fleet's
+# agent sessions (dispatcher, seats, lanes, builder, review), which must not
+# read or write the agent's memory; manual Claude Code, Codex and OpenCode
+# sessions are captured by default (Chef, 2026-12-06).
+DEFAULT_OFF_HARNESSES = frozenset({"pi"})
+
+
+def hooks_disabled(harness: str | None = None) -> bool:
+    """Return whether SKMemory lifecycle hooks are off for this process.
+
+    SKMEMORY_HOOKS=off turns every hook off and SKMEMORY_HOOKS=on turns every
+    hook on. Unset (or any other value), hooks are on except for the harnesses
+    in DEFAULT_OFF_HARNESSES."""
+    value = (os.environ.get("SKMEMORY_HOOKS") or "").strip().lower()
+    if value == "off":
+        return True
+    if value == "on":
+        return False
+    return harness in DEFAULT_OFF_HARNESSES
 
 
 # ── stdin ────────────────────────────────────────────────────────────────────
@@ -609,10 +625,10 @@ def run_hook(
     out=None,
 ) -> int:
     """Dispatch one hook event. Always returns 0."""
-    if hooks_disabled():
+    harness = harness if harness in HARNESSES else "generic"
+    if hooks_disabled(harness):
         return 0
     out = out or sys.stdout
-    harness = harness if harness in HARNESSES else "generic"
     args = {"session_id": session_id, "transcript": transcript, "reason": reason}
     try:
         payload = read_stdin_json(stdin)

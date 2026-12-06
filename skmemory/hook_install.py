@@ -409,4 +409,10 @@ def status(harness: str | None = "all") -> dict:
                 if MANAGED_MARK in txt
                 else ("foreign-file" if txt else "not-installed"),
             }
+    from .hook_cli import hooks_disabled
+
+    for h, st in out.items():
+        if isinstance(st, dict) and st.get("state") == "installed" and hooks_disabled(h):
+            st["active"] = False
+            st["note"] = "off: SKMEMORY_HOOKS=off, or a default-off harness (set SKMEMORY_HOOKS=on to enable)"
     return out
