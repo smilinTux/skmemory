@@ -132,7 +132,9 @@ def test_legacy_shell_hooks_exit_before_cli_and_print_nothing(tmp_path):
         ("", "pi", True),
     ],
 )
-def test_hooks_default_on_for_manual_harnesses_and_off_for_pi(monkeypatch, value, harness, disabled):
+def test_hooks_default_on_for_manual_harnesses_and_off_for_pi(
+    monkeypatch, value, harness, disabled
+):
     """Manual harnesses capture by default; Pi (fleet agents) is off unless SKMEMORY_HOOKS=on."""
     if value is None:
         monkeypatch.delenv("SKMEMORY_HOOKS", raising=False)
