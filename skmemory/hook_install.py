@@ -414,5 +414,7 @@ def status(harness: str | None = "all") -> dict:
     for h, st in out.items():
         if isinstance(st, dict) and st.get("state") == "installed" and hooks_disabled(h):
             st["active"] = False
-            st["note"] = "off: SKMEMORY_HOOKS=off, or a default-off harness (set SKMEMORY_HOOKS=on to enable)"
+            st["note"] = (
+                "off: SKMEMORY_HOOKS=off, or a default-off harness (set SKMEMORY_HOOKS=on to enable)"
+            )
     return out
