@@ -208,6 +208,40 @@ def _norm_bound(value: str) -> str:
         return value
 
 
+#: ``memories`` columns written by ``_index_memory``, in ``_index_values`` order
+#: (``importance`` follows them there and is insert-only).
+_INDEX_COLUMNS = (
+    "id",
+    "title",
+    "layer",
+    "role",
+    "tags",
+    "source",
+    "source_ref",
+    "summary",
+    "content_preview",
+    "emotional_intensity",
+    "emotional_valence",
+    "emotional_labels",
+    "cloud9_achieved",
+    "parent_id",
+    "related_ids",
+    "created_at",
+    "updated_at",
+    "file_path",
+    "content_hash",
+    "kind",
+    "outcome",
+    "event_at",
+    "valid_from",
+    "valid_to",
+    "supersedes_id",
+    "source_tier",
+    "schema_version",
+)
+_HASH_POS = _INDEX_COLUMNS.index("content_hash")
+
+
 class SQLiteBackend(BaseBackend):
     """SQLite-indexed file storage for fast queries with full JSON on demand.
 
@@ -457,6 +491,43 @@ class SQLiteBackend(BaseBackend):
                 return path
         return None
 
+    def _index_values(self, memory: Memory, file_path: Path) -> tuple:
+        """The ``memories`` row for ``memory``, in ``_INDEX_COLUMNS`` order plus importance.
+
+        ``importance`` (the last value) is only written on first insert, so it
+        is not part of the comparison an incremental reindex makes.
+        """
+        return (
+            memory.id,
+            memory.title,
+            memory.layer.value,
+            memory.role.value,
+            ",".join(memory.tags),
+            memory.source,
+            memory.source_ref,
+            memory.summary,
+            memory.content[:CONTENT_PREVIEW_LENGTH],
+            memory.emotional.intensity,
+            memory.emotional.valence,
+            ",".join(memory.emotional.labels),
+            1 if memory.emotional.cloud9_achieved else 0,
+            memory.parent_id,
+            ",".join(memory.related_ids),
+            memory.created_at,
+            memory.updated_at,
+            str(file_path),
+            memory.content_hash(),
+            memory.kind,
+            memory.outcome,
+            memory.event_at,
+            memory.valid_from,
+            memory.valid_to,
+            memory.supersedes_id,
+            memory.source_tier,
+            memory.schema_version,
+            initial_importance(memory.layer.value, memory.emotional.intensity),
+        )
+
     def _index_memory(self, memory: Memory, file_path: Path) -> bool:
         """Insert or update the index entry for a memory.
 
@@ -478,8 +549,8 @@ class SQLiteBackend(BaseBackend):
         Returns:
             bool: True if the index was updated, False if it degraded.
         """
-        content_preview = memory.content[:CONTENT_PREVIEW_LENGTH]
-        content_hash = memory.content_hash()
+        values = self._index_values(memory, file_path)
+        content_hash = values[_HASH_POS]
         try:
             conn = self._get_conn()
             conn.execute(
@@ -522,36 +593,7 @@ class SQLiteBackend(BaseBackend):
                     source_tier = excluded.source_tier,
                     schema_version = excluded.schema_version
                 """,
-                (
-                    memory.id,
-                    memory.title,
-                    memory.layer.value,
-                    memory.role.value,
-                    ",".join(memory.tags),
-                    memory.source,
-                    memory.source_ref,
-                    memory.summary,
-                    content_preview,
-                    memory.emotional.intensity,
-                    memory.emotional.valence,
-                    ",".join(memory.emotional.labels),
-                    1 if memory.emotional.cloud9_achieved else 0,
-                    memory.parent_id,
-                    ",".join(memory.related_ids),
-                    memory.created_at,
-                    memory.updated_at,
-                    str(file_path),
-                    content_hash,
-                    memory.kind,
-                    memory.outcome,
-                    memory.event_at,
-                    memory.valid_from,
-                    memory.valid_to,
-                    memory.supersedes_id,
-                    memory.source_tier,
-                    memory.schema_version,
-                    initial_importance(memory.layer.value, memory.emotional.intensity),
-                ),
+                values,
             )
             if self._fts_ok:
                 try:
@@ -1797,6 +1839,7 @@ class SQLiteBackend(BaseBackend):
         allow_preview_stubs: bool = False,
         full_content_lookup: Callable[[str], str | None] | None = None,
         full_record_lookup: Callable[[str], Memory | None] | None = None,
+        incremental: bool = False,
     ) -> int:
         """Rebuild the entire index from JSON files on disk.
 
@@ -1817,6 +1860,13 @@ class SQLiteBackend(BaseBackend):
             force: If True, skip orphan export before rebuilding.
             allow_preview_stubs: Materialize preview-only orphans as stubs.
             full_content_lookup: Passed to :meth:`export_orphans_to_flat`.
+            incremental: Keep the index rows and rewrite only the ones whose
+                flat file differs from them, then drop rows with no flat file.
+                Same end state as a full rebuild, without deleting and
+                re-inserting every row and its FTS entry. ``skmemory sync``
+                uses this: a full rebuild per hourly run wrote about 10 GB
+                into ``index.db-wal`` for a 51k-memory agent, and with a
+                reader pinned the WAL grew to 13.2 GB (noroc2027, 2026-12-06).
 
         Returns:
             int: Number of memories indexed.
@@ -1829,6 +1879,9 @@ class SQLiteBackend(BaseBackend):
                 full_record_lookup=full_record_lookup,
             )
             keep = list(orphan_stats.get("preview_only_ids") or [])
+
+        if incremental:
+            return self._reindex_incremental(keep)
 
         usage = self._snapshot_and_clear(keep)
 
@@ -1849,6 +1902,81 @@ class SQLiteBackend(BaseBackend):
                     continue
 
         self._restore_usage(usage)
+        return count
+
+    def _iter_flat_memories(self):
+        """Yield ``(memory, path)`` for every readable flat file in the active tiers."""
+        for layer in MemoryLayer:
+            layer_dir = self.base_path / layer.value
+            if not layer_dir.exists():
+                continue
+            for json_file in layer_dir.glob("*.json"):
+                if is_hidden_conflict_copy(json_file, self.base_path):
+                    continue  # never let a stale conflict copy overwrite the canonical row
+                try:
+                    data = json.loads(json_file.read_text(encoding="utf-8"))
+                    yield Memory.from_stored(data), json_file
+                except Exception:
+                    continue
+
+    def _reindex_incremental(self, keep: Sequence[str] = ()) -> int:
+        """Bring the index in line with the flat files, writing only what differs.
+
+        A row is rewritten when any column ``_index_memory`` writes differs
+        from the flat file, or (with FTS on) when its FTS entry is missing or
+        was built from other content. Rows with no flat file are deleted,
+        except ``keep`` (preview-only orphans). Usage columns are never
+        touched, so there is nothing to snapshot or restore.
+        """
+        conn = self._get_conn()
+        cols = ", ".join(_INDEX_COLUMNS[1:])
+        existing = {
+            r[0]: tuple(r[1:]) for r in conn.execute(f"SELECT id, {cols} FROM memories").fetchall()
+        }
+        fts: dict[str, tuple[str, str]] = {}
+        if self._fts_ok:
+            fts = {
+                r[0]: (r[1], r[2])
+                for r in conn.execute(
+                    "SELECT id, content_hash, context_tag FROM fts_meta"
+                ).fetchall()
+            }
+        wal_guard.finish_read(conn)
+
+        seen: set[str] = set()
+        count = rewritten = 0
+        for memory, json_file in self._iter_flat_memories():
+            seen.add(memory.id)
+            count += 1
+            values = self._index_values(memory, json_file)
+            row_same = existing.get(memory.id) == values[1:-1]
+            fts_same = not self._fts_ok or fts.get(memory.id) == (
+                values[_HASH_POS],
+                getattr(memory, "context_tag", "") or "",
+            )
+            if row_same and fts_same:
+                continue
+            self._index_memory(memory, json_file)
+            rewritten += 1
+
+        kept = set(keep)
+        stale = [i for i in existing if i not in seen and i not in kept]
+        if stale:
+            try:
+                for i in range(0, len(stale), self._BUMP_CHUNK):
+                    chunk = stale[i : i + self._BUMP_CHUNK]
+                    marks = ",".join("?" * len(chunk))
+                    conn.execute(f"DELETE FROM memories WHERE id IN ({marks})", chunk)
+                conn.commit()
+            except sqlite3.Error as e:
+                conn.rollback()
+                logger.warning("sqlite_backend: incremental reindex prune failed: %s", e)
+        logger.info(
+            "sqlite_backend: incremental reindex: %d flat, %d rewritten, %d pruned",
+            count,
+            rewritten,
+            len(stale),
+        )
         return count
 
     def stats(self) -> dict:
