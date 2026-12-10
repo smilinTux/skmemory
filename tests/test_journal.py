@@ -78,10 +78,10 @@ class TestJournal:
     """Tests for the Journal class."""
 
     def test_write_creates_file(self, journal: Journal, sample_entry: JournalEntry) -> None:
-        """Writing the first entry creates the journal file."""
-        assert not Path(journal.path).exists()
+        """Writing the first entry creates this host's journal file."""
+        assert not journal.write_path.exists()
         journal.write_entry(sample_entry)
-        assert Path(journal.path).exists()
+        assert journal.write_path.exists()
 
     def test_write_appends(self, journal: Journal) -> None:
         """Multiple writes append, never overwrite."""
@@ -164,9 +164,96 @@ class TestJournal:
     def test_append_only_integrity(self, journal: Journal) -> None:
         """Verify the journal truly only grows."""
         journal.write_entry(JournalEntry(title="Entry A"))
-        size_after_one = Path(journal.path).stat().st_size
+        size_after_one = journal.write_path.stat().st_size
 
         journal.write_entry(JournalEntry(title="Entry B"))
-        size_after_two = Path(journal.path).stat().st_size
+        size_after_two = journal.write_path.stat().st_size
 
         assert size_after_two > size_after_one
+
+
+# ---------------------------------------------------------------------------
+# Per-host shards (no two hosts append to the same synced file)
+# ---------------------------------------------------------------------------
+
+
+def _entry(title, ts):
+    from skmemory.journal import JournalEntry
+
+    return JournalEntry(title=title, timestamp=ts, moments=["m"])
+
+
+def test_write_goes_to_host_shard_not_legacy(tmp_path, monkeypatch):
+    from skmemory.journal import Journal
+
+    monkeypatch.delenv("SKMEMORY_JOURNAL_SHARDS", raising=False)
+    legacy = tmp_path / "journal.md"
+    legacy.write_text(
+        "# SKMemory Journal\n\n---\n\n## Old\n\n**Date:** 2026-01-01T00:00:00\n\n---\n"
+    )
+    before = legacy.read_bytes()
+    j = Journal(str(legacy), host="hosta")
+    assert j.write_entry(_entry("New", "2026-02-01T00:00:00")) == 2
+    assert legacy.read_bytes() == before, "legacy journal must not be appended any more"
+    shard = tmp_path / "journal.d" / "hosta.md"
+    assert shard.exists() and "## New" in shard.read_text()
+
+
+def test_reads_merge_all_hosts_by_date(tmp_path, monkeypatch):
+    from skmemory.journal import Journal
+
+    monkeypatch.delenv("SKMEMORY_JOURNAL_SHARDS", raising=False)
+    path = str(tmp_path / "journal.md")
+    a = Journal(path, host="hosta")
+    b = Journal(path, host="hostb")
+    a.write_entry(_entry("A1", "2026-03-01T00:00:00"))
+    b.write_entry(_entry("B1", "2026-03-02T00:00:00"))
+    a.write_entry(_entry("A2", "2026-03-03T00:00:00"))
+    assert a.count_entries() == 3 and b.count_entries() == 3
+    latest = b.read_latest(2)
+    assert latest.index("B1") < latest.index("A2")
+    assert "A1" not in latest
+    assert len(a.search("A")) >= 2
+    full = a.read_all()
+    assert full.index("A1") < full.index("B1") < full.index("A2")
+
+
+def test_conflict_copies_are_not_read(tmp_path, monkeypatch):
+    from skmemory.journal import Journal
+
+    monkeypatch.delenv("SKMEMORY_JOURNAL_SHARDS", raising=False)
+    j = Journal(str(tmp_path / "journal.md"), host="hosta")
+    j.write_entry(_entry("Real", "2026-04-01T00:00:00"))
+    shard = tmp_path / "journal.d" / "hosta.md"
+    (tmp_path / "journal.d" / "hosta.sync-conflict-20260401-000000-ABCDEFG.md").write_text(
+        shard.read_text()
+    )
+    assert j.count_entries() == 1
+
+
+def test_shards_can_be_disabled(tmp_path, monkeypatch):
+    from skmemory.journal import Journal
+
+    monkeypatch.setenv("SKMEMORY_JOURNAL_SHARDS", "0")
+    legacy = tmp_path / "journal.md"
+    Journal(str(legacy), host="hosta").write_entry(_entry("X", "2026-05-01T00:00:00"))
+    assert "## X" in legacy.read_text()
+    assert not (tmp_path / "journal.d").exists()
+
+
+def test_host_name_is_sanitized(monkeypatch):
+    from skmemory.journal import journal_host
+
+    monkeypatch.setenv("SKMEMORY_JOURNAL_HOST", "../evil host/x")
+    name = journal_host()
+    assert "/" not in name and " " not in name and not name.startswith(".")
+
+
+def test_health_reports_shards(tmp_path, monkeypatch):
+    from skmemory.journal import Journal
+
+    monkeypatch.delenv("SKMEMORY_JOURNAL_SHARDS", raising=False)
+    j = Journal(str(tmp_path / "journal.md"), host="hosta")
+    j.write_entry(_entry("H", "2026-06-01T00:00:00"))
+    h = j.health()
+    assert h["exists"] and h["entries"] == 1 and h["shards"] == ["hosta.md"]

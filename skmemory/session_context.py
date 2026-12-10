@@ -784,12 +784,19 @@ def parse_journal_tail(text: str) -> list[dict]:
 def collect_journal(c: Ctx) -> Section | None:
     if not c.agent.home:
         return None
+    from .journal import journal_sources
+
     path = c.agent.home / "journal.md"
-    try:
-        text = _tail_text(path, int(c.cfg.get("journal_tail_bytes", 400_000) or 400_000))
-    except OSError:
-        return None
-    entries = parse_journal_tail(text)
+    budget = int(c.cfg.get("journal_tail_bytes", 400_000) or 400_000)
+    entries = []
+    # Reason: each host appends to its own shard (journal.d/<host>.md); read the
+    # tail of every source and merge by date so no host's recent entries vanish.
+    for src in journal_sources(path):
+        try:
+            entries.extend(parse_journal_tail(_tail_text(src, budget)))
+        except OSError:
+            continue
+    entries.sort(key=lambda e: e["date"])
     if not entries:
         return None
     real = [e for e in entries if not _AUTO_TITLE.search(e["title"])]
