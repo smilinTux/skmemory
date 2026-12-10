@@ -497,14 +497,21 @@ def _save_event(event: str, harness: str, agent: str | None, payload: dict, args
                 ],
                 "source": "hook:session-end",
             },
-            "journal": {
-                "title": f"Session {short} - ended",
-                "session_id": short,
-                "participants": [name],
-                "moments": [f"Session ended ({reason}), {turns} turns"],
-                "emotional_summary": "session complete, content preserved",
-                "notes": f"Harness: {harness}. CWD: {cwd}. Reason: {reason}. Files: {', '.join(tr['files'][:30]) or 'none'}",
-            },
+            # Reason: a 0-turn session (an automated `pi -p` run that quit, a
+            # harness probe) has no moment worth journaling. Thousands of them
+            # were the bulk of the journal's churn and its sync conflicts.
+            "journal": (
+                None
+                if turns == 0
+                else {
+                    "title": f"Session {short} - ended",
+                    "session_id": short,
+                    "participants": [name],
+                    "moments": [f"Session ended ({reason}), {turns} turns"],
+                    "emotional_summary": "session complete, content preserved",
+                    "notes": f"Harness: {harness}. CWD: {cwd}. Reason: {reason}. Files: {', '.join(tr['files'][:30]) or 'none'}",
+                }
+            ),
             "activity": [
                 "--runtime",
                 runtime,

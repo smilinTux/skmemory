@@ -244,6 +244,21 @@ def test_journal_skips_auto_markers(env):
     assert "Auto session markers: 2 recent" in text
 
 
+def test_journal_context_reads_host_shards(env):
+    """Entries in journal.d/<host>.md reach the session context, merged by date."""
+    home = _make_agent(env)
+    shards = home / "journal.d"
+    shards.mkdir()
+    (shards / "otherhost.md").write_text(
+        "# shard\n\n---\n\n"
+        "## Tuned the shard reader\n\n**Date:** 2026-10-23T10:00:00+00:00\n\n"
+        "### Key Moments\n- merged by date\n\n---\n"
+    )
+    text = build_context(env={**os.environ}, sections=["journal"]).text
+    assert "Tuned the shard reader: merged by date" in text
+    assert "Shipped the widget factory: tests green" in text
+
+
 def test_budget_drops_lowest_priority_first(env):
     _make_agent(env)
     res = build_context(env={**os.environ}, budget=1200)
@@ -481,6 +496,22 @@ def test_session_end_payload_from_claude_transcript(env, tmp_path, monkeypatch):
     assert p["journal"]["session_id"] == "testsess"
     assert "--runtime" in p["activity"] and "claude_code" in p["activity"]
     assert p["digest"] is False
+
+
+def test_session_end_zero_turns_writes_no_journal(env, monkeypatch):
+    """A 0-turn session (automated pi run that quit) must not journal.
+
+    Thousands of '0 turns' entries from automated runs were the bulk of the
+    shared journal's churn and of its Syncthing conflict copies.
+    """
+    _make_agent(env)
+    sent = []
+    monkeypatch.setattr(hook_cli, "_spawn_persist", lambda p: sent.append(p) or True)
+    monkeypatch.setenv("SKAGENT", "alice")
+    _run("session-end", "pi", "", session_id="pi-quit-1")
+    assert sent, "session-end must still persist the snapshot and activity"
+    assert sent[0]["journal"] is None
+    assert "session-end" in sent[0]["snapshot"]["tags"]
 
 
 def test_pre_compact_payload_without_transcript(env, monkeypatch):
