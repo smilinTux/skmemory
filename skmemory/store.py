@@ -3494,7 +3494,9 @@ class MemoryStore:
             return self.primary.prune_backups(keep=keep, backup_dir=backup_dir)
         return []
 
-    def reindex(self, force: bool = False, allow_preview_stubs: bool = False) -> int:
+    def reindex(
+        self, force: bool = False, allow_preview_stubs: bool = False, incremental: bool = False
+    ) -> int:
         """Rebuild the SQLite index from JSON files.
 
         Only works if the primary backend is SQLiteBackend. By default,
@@ -3502,15 +3504,19 @@ class MemoryStore:
         still holds are written to flat files, and preview-only ones keep
         their index row (never a lossy stub in the flat tier unless
         ``allow_preview_stubs``). Pass ``force=True`` to skip that safety step.
+        ``incremental=True`` rewrites only rows that differ from their flat
+        file instead of rebuilding every row (what ``skmemory sync`` uses).
 
         Returns:
             int: Number of memories indexed, or -1 if not applicable.
         """
         if isinstance(self.primary, SQLiteBackend):
+            kwargs = {"incremental": True} if incremental else {}
             return self.primary.reindex(
                 force=force,
                 allow_preview_stubs=allow_preview_stubs,
                 full_content_lookup=self._pg_fallback_content_lookup(),
+                **kwargs,
             )
         return -1
 

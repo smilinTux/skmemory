@@ -69,3 +69,44 @@ def wal_status(db_path: Path | str, degraded_bytes: int = WAL_DEGRADED_BYTES) ->
         "wal_degraded_threshold_bytes": degraded_bytes,
         "wal_ok": size <= degraded_bytes,
     }
+
+
+def truncate_if_large(
+    conn: sqlite3.Connection, threshold_bytes: int = JOURNAL_SIZE_LIMIT, busy_ms: int = 2000
+) -> dict:
+    """TRUNCATE-checkpoint the WAL when it is above ``threshold_bytes``.
+
+    For a bulk writer to call when it is done. A PASSIVE checkpoint cannot
+    reset the log while any reader holds an old snapshot, so a long-lived
+    process with an open read (a cached connection, a half-read cursor) lets
+    the WAL grow without bound. TRUNCATE waits up to ``busy_ms`` for readers
+    and then gives up without blocking anyone longer. ``busy`` in the result
+    means a reader still pinned the log: that process is the one to find.
+    Never raises.
+    """
+    out = {"checked": False, "wal_size_bytes": 0, "truncated": False, "busy": False}
+    try:
+        db = conn.execute("PRAGMA database_list").fetchone()[2]
+    except (sqlite3.Error, TypeError, IndexError):
+        return out
+    if not db:
+        return out
+    out["checked"] = True
+    out["wal_size_bytes"] = wal_status(db)["wal_size_bytes"]
+    if out["wal_size_bytes"] <= threshold_bytes:
+        return out
+    finish_read(conn)
+    try:
+        prev = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+        conn.execute(f"PRAGMA busy_timeout={int(busy_ms)}")
+        try:
+            busy, _log, _done = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        finally:
+            conn.execute(f"PRAGMA busy_timeout={int(prev)}")
+    except sqlite3.Error:
+        out["busy"] = True
+        return out
+    out["busy"] = bool(busy)
+    out["truncated"] = not busy
+    out["wal_size_bytes"] = wal_status(db)["wal_size_bytes"]
+    return out

@@ -1274,6 +1274,29 @@ def export_flat(ctx: click.Context, show_ids: bool) -> None:
             click.echo(f"  + {mid}")
 
 
+def _truncate_index_wal(store: MemoryStore, agent: str) -> None:
+    """After sync's index writes, shrink an oversized WAL and name a pinned reader."""
+    from . import wal_guard
+    from .backends.sqlite_backend import SQLiteBackend
+
+    primary = getattr(store, "primary", None)
+    if not isinstance(primary, SQLiteBackend):
+        return
+    try:
+        res = wal_guard.truncate_if_large(primary._get_conn())
+    except Exception as e:  # never fail a sync on housekeeping
+        logger.warning("skmemory sync[%s]: WAL check failed: %s", agent, e)
+        return
+    if res.get("busy"):
+        logger.warning(
+            "skmemory sync[%s]: index WAL is %d bytes and could not be truncated: "
+            "another process holds a read snapshot open on index.db. Find it with "
+            "`fuser -v` on index.db; until it ends its read the WAL keeps growing.",
+            agent,
+            res.get("wal_size_bytes", 0),
+        )
+
+
 @cli.command("sync")
 @click.option(
     "--quiet", "-q", is_flag=True, help="Only print if changes were made (cron-friendly)."
@@ -1366,7 +1389,12 @@ def sync_cmd(ctx: click.Context, quiet: bool, vector: bool, graph: bool, refresh
 
     # Phase 2: pick up flat-only files. Preview-only orphans survive the
     # rebuild as index rows instead of being written out as stubs.
-    indexed = store.reindex(force=False, allow_preview_stubs=False)
+    # Incremental: only rows that differ from their flat file are rewritten.
+    # A full rebuild on every hourly run rewrote all ~51k rows and their FTS
+    # entries (about 10 GB of WAL per run for lumina), and with a reader
+    # pinning the log the WAL reached 13.2 GB (noroc2027, 2026-12-06).
+    indexed = store.reindex(force=False, allow_preview_stubs=False, incremental=True)
+    _truncate_index_wal(store, agent)
 
     cfg = None
     if vector or graph:
