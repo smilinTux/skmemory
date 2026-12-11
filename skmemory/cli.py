@@ -3381,6 +3381,8 @@ def hooks_status(harness: str, as_json: bool) -> None:
     click.echo(f"skmemory: {res.pop('skmemory')}")
     for name, st in res.items():
         click.echo(f"{name}: {st['state']}  {st['path']}")
+        if st.get("note"):
+            click.echo(f"  {st['note']}")
         for h in st.get("hooks", []):
             click.echo(f"  hook: {h}")
         for h in st.get("legacy", []):

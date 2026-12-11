@@ -397,7 +397,7 @@ def test_claude_output_is_hook_json(env):
 
 def test_source_compact_switches_to_post_compact(env):
     _make_agent(env)
-    out = _run("session-start", "pi", json.dumps({"source": "compact"}))
+    out = _run("session-start", "opencode", json.dumps({"source": "compact"}))
     assert "after compaction" in out and not out.lstrip().startswith("{")
 
 
