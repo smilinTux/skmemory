@@ -171,7 +171,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   publish-npm:
-    needs: build
+    needs: [tag, build]
     # Every other job in this graph is guarded; this one was not, so it ran on
     # the push-to-main path too. There `GITHUB_REF` is `refs/heads/main`, the
     # `${GITHUB_REF#refs/tags/v}` strip below matches nothing and leaves the ref
@@ -180,9 +180,16 @@ jobs:
     # publishing fine: a job that should never have run on a branch push.
     # Same always() reasoning as pypi-publish above: a bare `needs: build` would
     # inherit the skip of the `tag` ancestor on the tag-push path.
+    #
+    # It must ALSO run when the `tag` job above cut the release on a main push.
+    # That tag is pushed with GITHUB_TOKEN, which by design starts no new
+    # workflow run, so a tag-ref run never happens for it: gating on
+    # refs/tags alone left npm at 0.11.17 while PyPI reached 0.11.176. On that
+    # path the version comes from needs.tag.outputs.version and the checkout
+    # is the tag itself.
     if: >-
       always() && !cancelled() && needs.build.result == 'success' &&
-      startsWith(github.ref, 'refs/tags/')
+      (startsWith(github.ref, 'refs/tags/') || needs.tag.outputs.tagged == 'true')
     runs-on: ubuntu-latest
     # npm trusted publishing (OIDC): no stored token; provenance is signed.
     permissions:
@@ -191,6 +198,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # On the main-push path, publish exactly the commit the tag job cut.
+          ref: ${{ needs.tag.outputs.tagged == 'true' && format('v{0}', needs.tag.outputs.version) || github.ref }}
           # setuptools-scm derives the version from the git tag, so a
           # shallow checkout would yield a placeholder like 0.1.dev1 and
           # break dependency resolution against pinned siblings.
@@ -203,8 +212,15 @@ jobs:
       - name: npm 11.5.1 or newer (trusted publishing)
         run: npm install -g npm@^11.5.1
       - name: Sync version from tag to package.json
+        env:
+          CUT_VERSION: ${{ needs.tag.outputs.version }}
         run: |
-          TAG_VERSION="${GITHUB_REF#refs/tags/v}"
+          set -euo pipefail
+          TAG_VERSION="${CUT_VERSION:-${GITHUB_REF#refs/tags/v}}"
+          case "$TAG_VERSION" in
+            [0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::not a release version: $TAG_VERSION"; exit 1 ;;
+          esac
           npm version "$TAG_VERSION" --no-git-tag-version --allow-same-version
           echo "npm version set to $TAG_VERSION"
       - name: Install dependencies
