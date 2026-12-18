@@ -7,6 +7,13 @@
   "bin": {
     "skmemory-js": "bin/cli.js"
   },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "bin/",
+    "README.md",
+    "LICENSE"
+  ],
   "keywords": [
     "skmemory",
     "ai-memory",
