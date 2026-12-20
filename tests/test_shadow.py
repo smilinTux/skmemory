@@ -57,7 +57,7 @@ def env(monkeypatch, tmp_path):
     mem = tmp_path / "agent" / "memory"
     store = MemoryStore(primary=SQLiteBackend(str(mem)), use_sqlite=True)
     m = store.snapshot("t", f"{SECRET} content")
-    return store, m, tmp_path / "agent" / "logs" / shadow.LOG_NAME
+    return store, m, tmp_path / "agent" / "logs" / shadow.log_name()
 
 
 def rows(path, n=1, timeout=5.0):
@@ -237,3 +237,117 @@ def test_open_time_is_not_in_rs_ms(env, monkeypatch):
     store.search(SECRET)
     (row,) = rows(log)
     assert row["rs_open_ms"] >= 400 and row["rs_ms"] < 200
+
+
+# -- reverse mode: Rust serves, SKMEMORY_SHADOW=python runs Python beside it -----------
+
+
+class ServingEngine:
+    """A Rust engine that serves ``rows`` (full memory dicts) for every query."""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.calls = 0
+
+    def search_report(self, query, limit=10, **kw):
+        self.calls += 1
+        return {
+            "results": self.rows,
+            "report": {"arms": [{"name": "lexical_local", "status": "ok", "ids": []}]},
+        }
+
+
+@pytest.fixture
+def rust_serving(env, monkeypatch):
+    store, m, log = env
+    other = store.snapshot("other", "an unrelated memory about gardening")  # written by Python
+    monkeypatch.setenv(engine.ENV, "rust")
+    monkeypatch.setenv(shadow.ENV, "python")
+    eng = ServingEngine([other.model_dump(mode="json")])
+    monkeypatch.setattr(store, "_rust_engine", lambda: eng)
+    return store, m, other, eng, log
+
+
+def test_python_shadow_serves_rust_and_logs_python(rust_serving):
+    store, m, other, eng, log = rust_serving
+    served = store.search(SECRET)
+    assert [x.id for x in served] == [other.id] and eng.calls == 1
+    (row,) = rows(log)
+    assert row["served"] == "rust" and row["host"] == shadow.host()
+    assert row["rs_ids"] == [other.id] and row["py_ids"] == [m.id]
+    assert row["overlap"] == 0.0 and "error" not in row
+    assert row["rs_arms"] == {"lexical_local": "ok"}
+    assert SECRET not in log.read_text()
+
+
+def test_python_shadow_writes_no_retrieval_record(rust_serving, monkeypatch):
+    store, m, other, eng, log = rust_serving
+    seen = []
+    monkeypatch.setattr(store, "_log_rust_retrieval", lambda *a: seen.append("rust"))
+    real = store._log_retrieval
+    monkeypatch.setattr(
+        store,
+        "_log_retrieval",
+        lambda q, rep: seen.append(("py", shadow.retrieval_log._measuring.get())) or real(q, rep),
+    )
+    store.search(SECRET)
+    rows(log)
+    assert "rust" in seen
+    assert all(m is True for kind, m in [s for s in seen if s != "rust"])
+
+
+def test_python_shadow_error_is_a_row_and_never_reaches_the_caller(rust_serving, monkeypatch):
+    store, m, other, eng, log = rust_serving
+
+    def boom(*a, **kw):
+        raise RuntimeError(f"failed on {SECRET}")
+
+    monkeypatch.setattr(store, "_python_search", boom)
+    assert [x.id for x in store.search(SECRET)] == [other.id]
+    (row,) = rows(log)
+    assert row["error"] == "RuntimeError" and row["overlap"] is None
+    assert SECRET not in log.read_text()
+
+
+def test_hung_python_shadow_is_bounded(rust_serving, monkeypatch):
+    store, m, other, eng, log = rust_serving
+    release = threading.Event()
+    monkeypatch.setenv(shadow.TIMEOUT_ENV, "0.2")
+    monkeypatch.setattr(store, "_python_search", lambda *a, **kw: release.wait(10) and [])
+    t0 = time.perf_counter()
+    assert [x.id for x in store.search(SECRET)] == [other.id]
+    assert time.perf_counter() - t0 < 1.0  # the served search never waits for the shadow
+    (row,) = rows(log)
+    assert row["error"] == "timeout" and row["served"] == "rust"
+    release.set()
+    time.sleep(0.2)
+    assert len(rows(log)) == 1
+
+
+def test_shadow_direction_follows_the_served_engine(monkeypatch):
+    for eng_v, sh, fwd, rev in [
+        ("python", "rust", True, False),
+        ("rust", "python", False, True),
+        ("rust", "rust", False, False),
+        ("python", "python", False, False),
+    ]:
+        monkeypatch.setenv(engine.ENV, eng_v)
+        monkeypatch.setenv(shadow.ENV, sh)
+        monkeypatch.setattr(shadow, "_disabled", False)
+        assert (shadow.enabled(), shadow.python_enabled()) == (fwd, rev), (eng_v, sh)
+
+
+def test_report_reads_every_node_and_filters_by_host(tmp_path):
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    old = {"ts": 1, "q": "a", "overlap": 1.0, "py_ids": ["x"], "rs_ids": ["x"]}
+    n1 = {**old, "ts": 3, "host": "noroc2027", "served": "rust"}
+    n2 = {**old, "ts": 2, "host": "laptop", "served": "python", "overlap": 0.5}
+    (logs / "shadow.jsonl").write_text(json.dumps(old) + "\n")
+    (logs / "shadow.noroc2027.jsonl").write_text(json.dumps(n1) + "\n")
+    (logs / "shadow.laptop.jsonl").write_text(json.dumps(n2) + "\n")
+    got = shadow.read_rows(shadow.log_files(logs))
+    assert [r["ts"] for r in got] == [1, 2, 3]
+    s = shadow.summarize(got)
+    assert s["served"] == {"python": 2, "rust": 1}
+    assert [r["ts"] for r in shadow.read_rows(shadow.log_files(logs), host_name="laptop")] == [2]

@@ -1376,24 +1376,7 @@ class MemoryStore:
             list[Memory]: Matching memories ranked by relevance.
         """
         as_of = normalize_as_of(as_of)
-        eng = self._rust_engine()
-        if eng is not None:
-            return self._rust_search(
-                eng,
-                query,
-                limit,
-                tags=tags,
-                layer=layer,
-                source=source,
-                context_tag=context_tag,
-                record_access=record_access,
-                reader=reader,
-                as_of=as_of,
-            )
-        shadow = _shadow.begin(
-            self,
-            query,
-            limit,
+        kw = dict(
             tags=tags,
             layer=layer,
             source=source,
@@ -1401,7 +1384,25 @@ class MemoryStore:
             reader=reader,
             as_of=as_of,
         )
+        eng = self._rust_engine()
+        if eng is not None:
+            # Rust serves; SKMEMORY_SHADOW=python runs the Python search beside it.
+            shadow = _shadow.begin_python(self, query, limit, **kw)
+            shadow_t0 = time.perf_counter()
+            self._search_tls.rs_arms = None
+            kept = self._rust_search(eng, query, limit, record_access=record_access, **kw)
+            _shadow.rust_done(shadow, kept, shadow_t0, self._search_tls.rs_arms)
+            return kept
+        shadow = _shadow.begin(self, query, limit, **kw)
         shadow_t0 = time.perf_counter()
+        kept = self._python_search(query, limit, record_access=record_access, **kw)
+        _shadow.python_done(shadow, self, kept, shadow_t0)
+        return kept
+
+    def _python_search(
+        self, query, limit, *, tags, layer, source, context_tag, record_access, reader, as_of
+    ) -> list[Memory]:
+        """The Python engine's ``search``: pool, every arm, finish the page."""
         scope = resolve_reader(reader)
         # Over-fetch a pool so the tier cap has higher-tier hits to promote, then
         # cap ONCE here: every path (fused, degraded, fallback, legacy) and every
@@ -1438,7 +1439,6 @@ class MemoryStore:
         kept = order_procedures(kept, query)
         if record_access:
             self._reinforce([m.id for m in kept], debounce_s=SEARCH_HIT_DEBOUNCE_S)
-        _shadow.python_done(shadow, self, kept, shadow_t0)
         return kept
 
     def _rust_search(
@@ -1469,6 +1469,7 @@ class MemoryStore:
             as_of=as_of,
         )
         report = out["report"]
+        self._search_tls.rs_arms = {a["name"]: a["status"] for a in report.get("arms", [])}
         rows = out["results"]
         if ctxs is not None:
             rows = [r for r in rows if r.get("context_tag") in ctxs]
