@@ -1105,7 +1105,7 @@ class PGVectorBackend(BaseBackend):
             cur.execute(
                 f"SELECT memory_json FROM memories WHERE {where} "
                 f"AND tsv @@ plainto_tsquery('english', %s) "
-                f"ORDER BY ts_rank(tsv, plainto_tsquery('english', %s)) DESC LIMIT %s",
+                f"ORDER BY ts_rank(tsv, plainto_tsquery('english', %s)) DESC, id LIMIT %s",
                 params + [query, query, limit],
             )
             rows = cur.fetchall()
@@ -1159,6 +1159,12 @@ class PGVectorBackend(BaseBackend):
         where = " AND ".join(clauses)
         base_params = list(params)
 
+        # Both paths break score ties on id. Near-duplicate memories (session
+        # stubs, digests) tie on BM25 exactly, and without a second key ParadeDB's
+        # parallel scan returned them in a different order on every run, so the
+        # LIMIT kept an arbitrary subset: the same query gave a different top 5
+        # twice in a row, and the Rust engine (which already orders `DESC, id`)
+        # could never match it.
         # ParadeDB rejects the validity predicate next to `@@@` ("Unsupported
         # query shape") and the whole arm fell back to ts_rank. So on the BM25
         # path as_of is NOT in the SQL: overfetch, then keep rows valid at as_of.
@@ -1171,7 +1177,7 @@ class PGVectorBackend(BaseBackend):
                         f"SELECT memory_json FROM memories WHERE {where} "
                         f"AND id @@@ paradedb.boolean(should => ARRAY["
                         f"  paradedb.match('content', %s), paradedb.match('title', %s)"
-                        f"]) ORDER BY paradedb.score(id) DESC LIMIT %s",
+                        f"]) ORDER BY paradedb.score(id) DESC, id LIMIT %s",
                         params + [query, query, fetch],
                     )
                     rows = self._rows_to_memories(cur.fetchall())
@@ -1195,7 +1201,7 @@ class PGVectorBackend(BaseBackend):
             cur.execute(
                 f"SELECT memory_json FROM memories WHERE {where} "
                 f"AND tsv @@ plainto_tsquery('english', %s) "
-                f"ORDER BY ts_rank(tsv, plainto_tsquery('english', %s)) DESC LIMIT %s",
+                f"ORDER BY ts_rank(tsv, plainto_tsquery('english', %s)) DESC, id LIMIT %s",
                 params + [query, query, limit],
             )
             return self._rows_to_memories(cur.fetchall())
