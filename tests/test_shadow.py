@@ -165,6 +165,29 @@ def test_summarize_percentiles_and_report():
     assert "mean top-5 overlap 1.0000" in shadow.format_report(s)
 
 
+def test_summarize_judges_parity_on_rows_with_the_same_arms():
+    arms = {"semantic": "ok", "lexical": "ok"}
+    base = {"q": "a", "k": 5, "py_ms": 1.0, "rs_ms": 1.0, "py_arms": arms, "rs_arms": arms}
+    rs = [dict(base, py_ids=["1"], rs_ids=["1"], overlap=1.0) for _ in range(3)]
+    # Python's semantic arm timed out: a degraded page, not a ranking divergence
+    rs.append(
+        dict(
+            base,
+            py_ids=["2"],
+            rs_ids=["1"],
+            overlap=0.0,
+            py_arms={"semantic": "timeout", "lexical": "ok"},
+        )
+    )
+    s = shadow.summarize(rs)
+    assert s["mean_top5_overlap"] == 0.75
+    assert s["same_arms"] == 3 and s["mean_top5_overlap_same_arms"] == 1.0
+    assert s["arm_mismatch"] == {"semantic py=timeout rs=ok": 1}
+    report = shadow.format_report(s)
+    assert "on the 3 rows where both engines ran the same arms: 1.0000" in report
+    assert "arm differed: semantic py=timeout rs=ok x1" in report
+
+
 def test_overlap_edges():
     assert shadow.overlap([], []) == 1.0
     assert shadow.overlap(["a"], []) == 0.0
