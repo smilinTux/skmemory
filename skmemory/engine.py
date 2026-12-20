@@ -54,6 +54,35 @@ def is_rust() -> bool:
     return selected() == RUST
 
 
+def finishes_page() -> bool:
+    """Whether the installed ``skmem_core`` returns the finished page.
+
+    ``FINISHES_PAGE`` (skmem-core 0.1.1+) means the engine collapses promotion
+    pairs before its tier cap, exactly like Python's ``finish_page``. Then a
+    caller asks it for the page size it wants. Without it the caller must ask for
+    ``3 * limit`` and collapse afterwards, and the engine triples that pool again
+    internally (a 45-row rerank where Python reranks 25), so the tail of the page
+    differs from Python's. Never raises: no module reads as False.
+    """
+    try:
+        import skmem_core
+    except ImportError:
+        return False
+    return getattr(skmem_core, "FINISHES_PAGE", False) is True
+
+
+def rust_request_limit(limit: int, *, post_filter: bool = False) -> int:
+    """The ``limit`` to pass to ``Engine.search_report`` for a page of ``limit``.
+
+    The page size itself when the engine finishes the page and nothing is
+    filtered out of it afterwards; otherwise the over-fetched pool
+    (``max(limit, 3 * limit)``) so collapsing and filtering still fill it.
+    """
+    if finishes_page() and not post_filter:
+        return limit
+    return max(limit, limit * 3)
+
+
 def rust_module() -> Any:
     """Import ``skmem_core`` or fail fast. Only called when the engine is ``rust``."""
     try:

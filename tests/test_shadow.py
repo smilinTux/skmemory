@@ -104,6 +104,24 @@ def test_rust_side_is_read_only_and_reader_identical(env):
     assert FakeEngine.opened[0]["read_only"] is True
 
 
+@pytest.mark.parametrize(
+    ("finishes", "context_tag", "want"),
+    [(False, None, 15), (True, None, 5), (True, ["@public", "@community"], 15)],
+)
+def test_engine_is_asked_for_the_page_when_it_finishes_it(
+    env, monkeypatch, finishes, context_tag, want
+):
+    # A FINISHES_PAGE engine pools, reranks, collapses and caps like Python, so it
+    # gets the page size; asking it for 3x tripled its pool again (45 vs 25 rows).
+    store, m, log = env
+    if finishes:
+        monkeypatch.setattr(sys.modules["skmem_core"], "FINISHES_PAGE", True, raising=False)
+    FakeEngine.ids = [m.id]
+    store.search(SECRET, limit=5, context_tag=context_tag)
+    rows(log)
+    assert FakeEngine.calls[0]["limit"] == want
+
+
 def test_divergence_is_recorded_with_ids(env):
     store, m, log = env
     FakeEngine.ids = ["other-1", m.id]
@@ -163,6 +181,29 @@ def test_summarize_percentiles_and_report():
     assert s["mean_top5_overlap"] == 1.0 and s["divergences"] == 0
     assert s["rust_ms"]["p95"] < s["python_ms"]["p95"]
     assert "mean top-5 overlap 1.0000" in shadow.format_report(s)
+
+
+def test_summarize_judges_parity_on_rows_with_the_same_arms():
+    arms = {"semantic": "ok", "lexical": "ok"}
+    base = {"q": "a", "k": 5, "py_ms": 1.0, "rs_ms": 1.0, "py_arms": arms, "rs_arms": arms}
+    rs = [dict(base, py_ids=["1"], rs_ids=["1"], overlap=1.0) for _ in range(3)]
+    # Python's semantic arm timed out: a degraded page, not a ranking divergence
+    rs.append(
+        dict(
+            base,
+            py_ids=["2"],
+            rs_ids=["1"],
+            overlap=0.0,
+            py_arms={"semantic": "timeout", "lexical": "ok"},
+        )
+    )
+    s = shadow.summarize(rs)
+    assert s["mean_top5_overlap"] == 0.75
+    assert s["same_arms"] == 3 and s["mean_top5_overlap_same_arms"] == 1.0
+    assert s["arm_mismatch"] == {"semantic py=timeout rs=ok": 1}
+    report = shadow.format_report(s)
+    assert "on the 3 rows where both engines ran the same arms: 1.0000" in report
+    assert "arm differed: semantic py=timeout rs=ok x1" in report
 
 
 def test_overlap_edges():

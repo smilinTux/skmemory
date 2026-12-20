@@ -1,0 +1,1 @@
+`skmemory-shadow-report` now also gives the mean top-5 overlap over the rows where both engines ran the same arms, and counts the other rows by which arm differed (for example `semantic py=timeout rs=ok`). A row where one engine's arm timed out compares a degraded page with a full one, which is latency, not ranking, and was pulling the R-11 parity number down.
