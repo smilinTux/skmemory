@@ -117,7 +117,7 @@ def test_knn_fetch_sets_local_inside_transaction(monkeypatch):
     assert sqls[0] == "BEGIN" and sqls[-1] == "END"
     cfg = [(s, p) for s, p in conn.log if "set_config" in s]
     assert all(s.rstrip().endswith("true)") for s, _ in cfg), "must be transaction-local"
-    assert {p[0] for _, p in cfg} == {"200", "relaxed_order", "10000"}
+    assert {p[0] for _, p in cfg if p} == {"200", "relaxed_order", "10000"}
     assert sqls.index("SELECT 1") > max(i for i, s in enumerate(sqls) if "set_config" in s)
 
 
@@ -224,3 +224,17 @@ def test_tune_search_session_sets_max_scan_tuples(monkeypatch):
     conn = _Conn()
     be._tune_search_session(conn)
     assert not [1 for _, p in conn.log if p and p[0] == "hnsw.max_scan_tuples"]
+
+
+def test_knn_fetch_forces_a_custom_plan_every_run(monkeypatch):
+    # A generic plan for the kNN statement is an exact scan (no HNSW): psycopg
+    # prepares it after 5 runs and Postgres switches to the generic plan soon
+    # after, so an old connection answered differently and 100x slower.
+    for env in ("SKMEMORY_HNSW_EF_SEARCH", "SKMEMORY_HNSW_ITERATIVE_SCAN"):
+        monkeypatch.setenv(env, "0" if env.endswith("SEARCH") else "off")
+    conn = _Conn()
+    pgb.knn_fetch(conn, "SELECT 1", [], 90)
+    sqls = [s for s, _ in conn.log]
+    plan = [s for s in sqls if "plan_cache_mode" in s]
+    assert plan == ["SELECT set_config('plan_cache_mode', 'force_custom_plan', true)"]
+    assert sqls.index(plan[0]) < sqls.index("SELECT 1")
