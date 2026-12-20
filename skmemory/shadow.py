@@ -197,7 +197,9 @@ def _rust_worker(run: _Run, store: Any, query: str, limit: int, kw: dict) -> Non
         layer = kw.get("layer")
         out = eng.search_report(
             query,
-            max(limit, limit * 3),
+            # the page size when the engine finishes the page itself (the same
+            # pool and order as Python's search), else the over-fetched pool
+            _engine.rust_request_limit(limit, post_filter=ctxs is not None),
             tags=kw.get("tags"),
             layer=getattr(layer, "value", layer),
             source=kw.get("source"),
@@ -303,11 +305,28 @@ def summarize(rows: list[dict]) -> dict:
     ]
     py_ms = [r["py_ms"] for r in ok if r.get("py_ms") is not None]
     rs_ms = [r["rs_ms"] for r in ok if r.get("rs_ms") is not None]
+    # A row where one engine's arm timed out (or cooled down) while the other's
+    # ran compares a degraded page with a full one: that is latency, not ranking.
+    # Parity is judged on the rows where both engines ran the same arms; the rest
+    # are counted by which arm differed and how.
+    same = [r for r in ok if (r.get("py_arms") or {}) == (r.get("rs_arms") or {})]
+    arm_mismatch: dict[str, int] = {}
+    for r in ok:
+        pa, ra = r.get("py_arms") or {}, r.get("rs_arms") or {}
+        for arm in sorted(set(pa) | set(ra)):
+            if pa.get(arm) != ra.get(arm):
+                key = f"{arm} py={pa.get(arm)} rs={ra.get(arm)}"
+                arm_mismatch[key] = arm_mismatch.get(key, 0) + 1
     return {
         "rows": len(rows),
         "compared": len(ok),
         "errors": errors,
         "mean_top5_overlap": (sum(r["overlap"] for r in ok) / len(ok)) if ok else None,
+        "same_arms": len(same),
+        "mean_top5_overlap_same_arms": (
+            (sum(r["overlap"] for r in same) / len(same)) if same else None
+        ),
+        "arm_mismatch": arm_mismatch,
         "python_ms": {"p50": _pct(py_ms, 0.5), "p95": _pct(py_ms, 0.95)},
         "rust_ms": {"p50": _pct(rs_ms, 0.5), "p95": _pct(rs_ms, 0.95)},
         "divergences": len(div),
@@ -342,6 +361,12 @@ def format_report(s: dict, days: float | None = None) -> str:
         f"rows {s['rows']}, compared {s['compared']}, errors {sum(s['errors'].values())}"
         + (f" {s['errors']}" if s["errors"] else ""),
         f"mean top-5 overlap {f(s['mean_top5_overlap'])}  (target >= 0.99)",
+        f"  on the {s['same_arms']} rows where both engines ran the same arms: "
+        f"{f(s['mean_top5_overlap_same_arms'])}",
+    ]
+    for key, n in sorted(s["arm_mismatch"].items(), key=lambda kv: -kv[1]):
+        lines.append(f"  arm differed: {key} x{n}")
+    lines += [
         f"python ms p50 {f(s['python_ms']['p50'], 1)}  p95 {f(s['python_ms']['p95'], 1)}",
         f"rust   ms p50 {f(s['rust_ms']['p50'], 1)}  p95 {f(s['rust_ms']['p95'], 1)}"
         "  (target rust p95 <= python p95)",
