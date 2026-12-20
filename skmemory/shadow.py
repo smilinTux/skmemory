@@ -26,7 +26,19 @@ The shadow can never change or fail the served result:
 * ``reader`` goes to both engines unchanged (the process ceiling is read from
   ``SKMEMORY_READER`` by both).
 
-``python -m skmemory.shadow`` (or ``skmemory-shadow-report``) summarises the file.
+Reverse mode, for a node that serves from Rust: ``SKMEMORY_ENGINE=rust`` with
+``SKMEMORY_SHADOW=python`` serves the Rust result and runs the Python search on the
+background thread instead, under ``retrieval_log.measurement()`` (so the served
+Rust search is the only retrieval record) and with ``record_access=False``. The
+row is the same shape, with ``served`` naming the engine that answered. The same
+guards apply: daemon thread, watchdog, ``MAX_INFLIGHT``, errors as rows.
+
+Every row also carries ``host``, and each node writes its own
+``shadow.<host>.jsonl``: the agent's ``logs/`` is replicated by Syncthing, so two
+nodes appending to one file would conflict and mix two corpora in one window.
+
+``python -m skmemory.shadow`` (or ``skmemory-shadow-report``) summarises every
+node's file (``--host`` for one node).
 """
 
 from __future__ import annotations
@@ -34,6 +46,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import socket
 import threading
 import time
 from pathlib import Path
@@ -48,7 +61,7 @@ logger = logging.getLogger(__name__)
 
 ENV = "SKMEMORY_SHADOW"
 TIMEOUT_ENV = "SKMEMORY_SHADOW_TIMEOUT_S"
-LOG_NAME = "shadow.jsonl"
+LOG_NAME = "shadow.jsonl"  # the pre-host file; still read by the report
 DEFAULT_TIMEOUT_S = 5.0
 MAX_INFLIGHT = 4
 TOP_K = 5
@@ -59,6 +72,26 @@ _disabled = False  # set once skmem_core is found to hold the GIL
 
 class _HoldsGil(Exception):
     """skmem_core predates GIL release: a shadow thread would stall the served search."""
+
+
+def host() -> str:
+    """This node's short host name, as written in each row and the log file name."""
+    return (socket.gethostname() or "unknown").split(".")[0] or "unknown"
+
+
+def log_name() -> str:
+    """``shadow.<host>.jsonl``: one file per node, never two writers on one file."""
+    return f"shadow.{host()}.jsonl"
+
+
+def python_enabled() -> bool:
+    """Reverse shadow: ``SKMEMORY_SHADOW=python`` while the served engine is rust."""
+    if os.environ.get(ENV, "").strip().lower() != "python":
+        return False
+    try:
+        return _engine.selected() == _engine.RUST
+    except _engine.EngineConfigError:
+        return False
 
 
 def enabled() -> bool:
@@ -114,8 +147,9 @@ class _Engines:
 class _Run:
     """One shadowed search. The row is written exactly once, by whoever finishes last."""
 
-    def __init__(self, log_dir: Path | None, query: str):
+    def __init__(self, log_dir: Path | None, query: str, served: str = "python"):
         self.log_dir = log_dir
+        self.served = served
         self.qhash = retrieval_log.query_hash(query)
         self.qlen = len((query or "").split())
         self.lock = threading.Lock()
@@ -156,9 +190,13 @@ class _Run:
         elif rs.get("error"):
             error = rs["error"]
         if py is None:
-            error = error or "python_no_result"
+            error = error or ("timeout" if self.served == "rust" else "python_no_result")
+        elif py.get("error"):
+            error = error or py["error"]
         row: dict[str, Any] = {
             "ts": round(time.time(), 3),
+            "host": host(),
+            "served": self.served,
             "q": self.qhash,
             "qlen": self.qlen,
             "k": TOP_K,
@@ -176,7 +214,7 @@ class _Run:
         else:
             row["overlap"] = round(overlap(row["py_ids"], row["rs_ids"]), 4)
         retrieval_log._write(
-            Path(self.log_dir) / LOG_NAME, [json.dumps(row, separators=(",", ":"))]
+            Path(self.log_dir) / log_name(), [json.dumps(row, separators=(",", ":"))]
         )
 
     def timed_out(self) -> None:
@@ -275,6 +313,66 @@ def python_done(run: _Run | None, store: Any, kept: list, started: float) -> Non
         logger.debug("shadow python side dropped: %s", exc)
 
 
+def _python_worker(run: _Run, store: Any, query: str, limit: int, kw: dict) -> None:
+    started = time.perf_counter()
+    result: dict[str, Any] = {"ids": [], "ms": None, "arms": None}
+    try:
+        store._search_tls.arms = None
+        # measurement(): the served Rust search is the only retrieval record
+        with retrieval_log.measurement():
+            kept = store._python_search(query, limit, record_access=False, **kw)
+        result["ids"] = [m.id for m in kept]
+        result["arms"] = getattr(store._search_tls, "arms", None)
+    except BaseException as exc:  # noqa: BLE001 - swallowed and logged, whatever it is
+        result["error"] = type(exc).__name__  # type only: a message can quote the query
+    finally:
+        result["ms"] = (time.perf_counter() - started) * 1000
+        _inflight.release()
+        with run.lock:
+            run.py = result
+        run._maybe_emit()
+
+
+def begin_python(store: Any, query: str, limit: int, **kw: Any) -> _Run | None:
+    """Start the Python shadow for one Rust-served search. Returns a handle or None."""
+    try:
+        if not python_enabled() or retrieval_log._measuring.get():
+            return None
+        run = _Run(store._retrieval_log_dir(), query, served="rust")
+        if not _inflight.acquire(blocking=False):
+            run.py = {"ids": [], "ms": None, "arms": None, "error": "busy"}
+            return run
+        run.timer = threading.Timer(_timeout(), run.timed_out)
+        run.timer.daemon = True
+        run.timer.start()
+        threading.Thread(
+            target=_python_worker,
+            args=(run, store, query, limit, kw),
+            name="skmem-shadow-py",
+            daemon=True,
+        ).start()
+        return run
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("python shadow not started: %s", exc)
+        return None
+
+
+def rust_done(run: _Run | None, kept: list, started: float, arms: dict | None) -> None:
+    """Hand the served Rust result to the Python shadow. Never raises, never blocks."""
+    if run is None:
+        return
+    try:
+        run.set_rs(
+            {
+                "ids": [m.id for m in kept],
+                "ms": (time.perf_counter() - started) * 1000,
+                "arms": arms,
+            }
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("shadow rust side dropped: %s", exc)
+
+
 # -- report ----------------------------------------------------------------------------
 
 
@@ -317,8 +415,13 @@ def summarize(rows: list[dict]) -> dict:
             if pa.get(arm) != ra.get(arm):
                 key = f"{arm} py={pa.get(arm)} rs={ra.get(arm)}"
                 arm_mismatch[key] = arm_mismatch.get(key, 0) + 1
+    served: dict[str, int] = {}
+    for r in rows:
+        k = r.get("served", "python")
+        served[k] = served.get(k, 0) + 1
     return {
         "rows": len(rows),
+        "served": served,
         "compared": len(ok),
         "errors": errors,
         "mean_top5_overlap": (sum(r["overlap"] for r in ok) / len(ok)) if ok else None,
@@ -334,9 +437,17 @@ def summarize(rows: list[dict]) -> dict:
     }
 
 
-def read_rows(path: Path, since: float | None = None) -> list[dict]:
-    """Rows of ``shadow.jsonl`` and its rotated siblings, oldest first."""
-    files = [path.with_name(f"{path.name}.{n}") for n in (3, 2, 1)] + [path]
+def log_files(logs: Path) -> list[Path]:
+    """Every node's shadow file in ``logs``, the pre-host ``shadow.jsonl`` included."""
+    return sorted(p for p in logs.glob("shadow*.jsonl") if p.is_file())
+
+
+def read_rows(
+    path: Path | list[Path], since: float | None = None, host_name: str | None = None
+) -> list[dict]:
+    """Rows of the shadow file(s) and their rotated siblings, oldest first."""
+    paths = path if isinstance(path, list) else [path]
+    files = [p.with_name(f"{p.name}.{n}") for p in paths for n in (3, 2, 1)] + paths
     out: list[dict] = []
     for f in files:
         if not f.exists():
@@ -346,8 +457,12 @@ def read_rows(path: Path, since: float | None = None) -> list[dict]:
                 r = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(r, dict) and (since is None or r.get("ts", 0) >= since):
-                out.append(r)
+            if not isinstance(r, dict) or (since is not None and r.get("ts", 0) < since):
+                continue
+            if host_name is not None and r.get("host") != host_name:
+                continue
+            out.append(r)
+    out.sort(key=lambda r: r.get("ts", 0))
     return out
 
 
@@ -358,8 +473,8 @@ def format_report(s: dict, days: float | None = None) -> str:
     span = f" (last {days:g} days)" if days else ""
     lines = [
         f"shadow-read parity{span}",
-        f"rows {s['rows']}, compared {s['compared']}, errors {sum(s['errors'].values())}"
-        + (f" {s['errors']}" if s["errors"] else ""),
+        f"rows {s['rows']} (served by {s.get('served') or {}}), compared {s['compared']}, "
+        f"errors {sum(s['errors'].values())}" + (f" {s['errors']}" if s["errors"] else ""),
         f"mean top-5 overlap {f(s['mean_top5_overlap'])}  (target >= 0.99)",
         f"  on the {s['same_arms']} rows where both engines ran the same arms: "
         f"{f(s['mean_top5_overlap_same_arms'])}",
@@ -381,18 +496,19 @@ def main(argv: list[str] | None = None) -> int:
     import argparse
 
     ap = argparse.ArgumentParser(prog="skmemory-shadow-report", description=__doc__.split("\n")[0])
-    ap.add_argument("--file", help="shadow.jsonl (default: the active agent's logs dir)")
+    ap.add_argument("--file", help="one shadow file (default: every node's in the agent's logs)")
+    ap.add_argument("--host", help="only rows written by this node")
     ap.add_argument("--days", type=float, help="only the last N days")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     a = ap.parse_args(argv)
     if a.file:
-        path = Path(a.file)
+        paths = [Path(a.file)]
     else:
         from .agents import get_agent_paths
 
-        path = Path(get_agent_paths()["logs"]) / LOG_NAME
+        paths = log_files(Path(get_agent_paths()["logs"]))
     since = time.time() - a.days * 86400 if a.days else None
-    s = summarize(read_rows(path, since))
+    s = summarize(read_rows(paths, since, a.host))
     print(json.dumps(s, indent=2) if a.json else format_report(s, a.days))
     return 0
 
