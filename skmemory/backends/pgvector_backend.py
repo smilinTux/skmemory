@@ -225,7 +225,8 @@ def knn_fetch(conn, sql: str, params: list, limit: int) -> list:
     """Run a kNN ``sql`` with HNSW settings applied ``SET LOCAL`` to this query only.
 
     The settings live and die inside one transaction, so a pooled or injected
-    connection is never left tuned. A connection without ``transaction()`` (a
+    connection is never left tuned. ``plan_cache_mode`` is forced to custom plans for the
+    same reason: a cached generic plan for this statement is an exact scan. A connection without ``transaction()`` (a
     test fake) just runs the query. ``hnsw.iterative_scan`` needs pgvector 0.8+;
     it runs in its own savepoint so an older server cannot abort the query.
     """
@@ -236,6 +237,13 @@ def knn_fetch(conn, sql: str, params: list, limit: int) -> list:
             return cur.fetchall()
     ef, mode = hnsw_query_settings(limit)
     with tx(), conn.cursor() as cur:
+        # psycopg prepares a statement after its 5th run on a connection, and a
+        # few runs later Postgres swaps the prepared kNN to a GENERIC plan, which
+        # cannot order by distance to an unknown vector, so it drops the HNSW
+        # index for an exact scan: about 100x slower (5 ms to 500 ms on lumina)
+        # and a different top 25, so the same query changed its answer once a
+        # connection got old. A custom plan per run keeps the index every time.
+        cur.execute("SELECT set_config('plan_cache_mode', 'force_custom_plan', true)")
         if ef is not None:
             cur.execute("SELECT set_config('hnsw.ef_search', %s, true)", (str(ef),))
         if mode is not None:
