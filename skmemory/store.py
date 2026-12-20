@@ -1451,11 +1451,13 @@ class MemoryStore:
             ctx = None
         else:
             ctxs, ctx = None, context_tag
-        # Over-fetch like the Python path, so collapsing promotion pairs and the
-        # tier cap in finish_page() still fill the page to ``limit``.
+        # An engine that finishes the page (FINISHES_PAGE) is asked for ``limit``:
+        # it then pools, reranks, collapses and caps exactly as the Python path
+        # does. An older one is over-fetched so finish_page() can still fill the
+        # page; so is a list context_tag, filtered out of the page afterwards.
         out = eng.search_report(
             query,
-            max(limit, limit * 3),
+            _engine.rust_request_limit(limit, post_filter=ctxs is not None),
             tags=tags,
             layer=getattr(layer, "value", layer),
             source=source,

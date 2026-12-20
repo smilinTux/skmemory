@@ -104,6 +104,24 @@ def test_rust_side_is_read_only_and_reader_identical(env):
     assert FakeEngine.opened[0]["read_only"] is True
 
 
+@pytest.mark.parametrize(
+    ("finishes", "context_tag", "want"),
+    [(False, None, 15), (True, None, 5), (True, ["@public", "@community"], 15)],
+)
+def test_engine_is_asked_for_the_page_when_it_finishes_it(
+    env, monkeypatch, finishes, context_tag, want
+):
+    # A FINISHES_PAGE engine pools, reranks, collapses and caps like Python, so it
+    # gets the page size; asking it for 3x tripled its pool again (45 vs 25 rows).
+    store, m, log = env
+    if finishes:
+        monkeypatch.setattr(sys.modules["skmem_core"], "FINISHES_PAGE", True, raising=False)
+    FakeEngine.ids = [m.id]
+    store.search(SECRET, limit=5, context_tag=context_tag)
+    rows(log)
+    assert FakeEngine.calls[0]["limit"] == want
+
+
 def test_divergence_is_recorded_with_ids(env):
     store, m, log = env
     FakeEngine.ids = ["other-1", m.id]

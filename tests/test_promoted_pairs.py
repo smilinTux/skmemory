@@ -92,8 +92,20 @@ def test_dict_shaped_rust_rows_collapse_too():
     assert [x.id for x in finish_page(rows, 5)] == ["m"]
 
 
+def _core(monkeypatch, finishes):
+    import sys
+    import types
+
+    mod = types.ModuleType("skmem_core")
+    if finishes:
+        mod.FINISHES_PAGE = True
+    monkeypatch.setitem(sys.modules, "skmem_core", mod)
+
+
 def test_rust_path_overfetches_so_a_collapsed_pair_keeps_the_page_full(tmp_path, monkeypatch):
     from skmemory.backends.sqlite_backend import SQLiteBackend
+
+    _core(monkeypatch, finishes=False)  # an engine without FINISHES_PAGE (skmem-core 0.1.0)
 
     monkeypatch.setenv("SKCAPSTONE_HOME", str(tmp_path))
     store = MemoryStore(primary=SQLiteBackend(str(tmp_path / "mem")), use_sqlite=True)
@@ -122,6 +134,32 @@ def test_rust_path_overfetches_so_a_collapsed_pair_keeps_the_page_full(tmp_path,
     )
     assert calls == [6]
     assert [h.id for h in hits] == ["m", "o"]
+
+
+def test_rust_path_asks_a_page_finishing_engine_for_the_page(tmp_path, monkeypatch):
+    from skmemory.backends.sqlite_backend import SQLiteBackend
+
+    _core(monkeypatch, finishes=True)
+    monkeypatch.setenv("SKCAPSTONE_HOME", str(tmp_path))
+    store = MemoryStore(primary=SQLiteBackend(str(tmp_path / "mem")), use_sqlite=True)
+    finished = [_mem("m", MemoryLayer.MID, parent="s"), _mem("o")]  # already collapsed
+    calls = []
+
+    class _Eng:
+        def search_report(self, query, limit, **kw):
+            calls.append(limit)
+            return {
+                "results": [m.model_dump(mode="json") for m in finished[:limit]],
+                "report": {"path": "fused", "arms": []},
+            }
+
+    kw = dict(tags=None, layer=None, source=None, record_access=False, reader=None, as_of=None)
+    hits = store._rust_search(_Eng(), "q", 2, context_tag=None, **kw)
+    assert calls == [2]
+    assert [h.id for h in hits] == ["m", "o"]
+    # a list context_tag is filtered out of the page afterwards: still over-fetched
+    store._rust_search(_Eng(), "q", 2, context_tag=["@public", "@community"], **kw)
+    assert calls == [2, 6]
 
 
 def test_store_search_returns_one_hit_for_a_promoted_memory(tmp_path, monkeypatch):

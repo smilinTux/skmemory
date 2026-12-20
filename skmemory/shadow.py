@@ -197,7 +197,9 @@ def _rust_worker(run: _Run, store: Any, query: str, limit: int, kw: dict) -> Non
         layer = kw.get("layer")
         out = eng.search_report(
             query,
-            max(limit, limit * 3),
+            # the page size when the engine finishes the page itself (the same
+            # pool and order as Python's search), else the over-fetched pool
+            _engine.rust_request_limit(limit, post_filter=ctxs is not None),
             tags=kw.get("tags"),
             layer=getattr(layer, "value", layer),
             source=kw.get("source"),
