@@ -10,7 +10,7 @@ Gate for the Rust engine cutover: run both engines on every real search for 7 da
 | `SKMEMORY_SHADOW=rust` | Also run the Rust engine (`skmem_core`) on every `MemoryStore.search`. Any other value, or unset, is off. |
 | `SKMEMORY_SHADOW_TIMEOUT_S` | Seconds before a Rust call that has not returned is abandoned and logged as `error: timeout` (default 5). |
 
-Needs the `skmem_core` wheel (from `smilinTux/skmemory-rs`, maturin) importable by the same interpreter, built with the GIL release (skmemory-rs PR 19, `skmem_core.RELEASES_GIL is True`). A build without it would freeze the served Python search and the watchdog while Rust runs, so it is refused: one row with `error: skmem_core_holds_gil`, then the shadow is off for the process. Without it every search still works and logs `error: skmem_core_missing`.
+Needs the `skmem_core` wheel (from `smilinTux/skmemory-rs`, maturin; `pip install 'skmemory[rust]'` pulls 0.1.2 or later) importable by the same interpreter, built with the GIL release (skmemory-rs PR 19, `skmem_core.RELEASES_GIL is True`). A build without it would freeze the served Python search and the watchdog while Rust runs, so it is refused: one row with `error: skmem_core_holds_gil`, then the shadow is off for the process. Without it every search still works and logs `error: skmem_core_missing`.
 
 ## Guarantees
 

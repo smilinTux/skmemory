@@ -1,0 +1,1 @@
+Added the `rust` extra: `pip install 'skmemory[rust]'` installs `skmem-core>=0.1.2`, the Rust engine behind `SKMEMORY_ENGINE=rust` and the shadow read. 0.1.2 is the first build whose temporal arm ports all of `parse_time_window(strict=True)` (skmemory-rs #23), the last deterministic difference from the Python engine on the 223-query replay.
