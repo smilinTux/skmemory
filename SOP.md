@@ -456,8 +456,8 @@ checks:
     run: grep -qxF 'skmemory = "skmemory.cli:main"' pyproject.toml && grep -qxF 'skmemory-mcp = "skmemory.mcp_server:main"' pyproject.toml && grep -qxF 'skmemory-post-install = "skmemory.post_install:main"' pyproject.toml
   - name: package layout is top-level skmemory/, not src/, and CI lints that path
     run: test -d skmemory && test ! -d src && grep -qxF '        run: ruff check skmemory/ tests/' .github/workflows/ci.yml
-  - name: pg DSN comes from SKMEMORY_PG_DSN with a node-local localhost:5432 default in both pg backends
-    run: grep -qE '^\s+"SKMEMORY_PG_DSN", "postgresql://[^"]+@localhost:5432/skmemory"$' skmemory/backends/pgvector_backend.py && grep -qE '^\s+"SKMEMORY_PG_DSN", "postgresql://[^"]+@localhost:5432/skmemory"$' skmemory/backends/age_backend.py
+  - name: pg DSN comes from SKMEMORY_PG_DSN with a passwordless node-local localhost:5432 default in both pg backends
+    run: grep -qE '"SKMEMORY_PG_DSN", "postgresql://postgres@localhost:5432/skmemory"' skmemory/backends/pgvector_backend.py && grep -qE '"SKMEMORY_PG_DSN", "postgresql://postgres@localhost:5432/skmemory"' skmemory/backends/age_backend.py
   - name: no code path reads a pg.env file (SOP section 6 documents this absence)
     run: ! grep -rqF 'pg.env' skmemory/
   - name: version is setuptools-scm derived from the git tag, never hardcoded in pyproject.toml
