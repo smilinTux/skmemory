@@ -119,3 +119,20 @@ def test_live_metrics_and_stop_rules_exist_in_the_target():
     rules = {r["id"] for r in target["stop_rules"]}
     assert {s["stop_rule"] for s in m.values() if "stop_rule" in s} <= rules
     assert target["revision"] == 3
+
+
+def test_named_arm_is_reported_as_production_and_must_exist():
+    raw = _rows(["all"])
+    raw["arms"]["candidate_rust"] = {
+        "by_kind": {"all": {"recall@5": 0.9, "mrr": 0.8}},
+        "p95_ms": 5,
+    }
+    m = lbm.flatten(raw, "candidate_rust")["metrics"]
+    assert m["live_recall_at_5_all"]["value"] == 0.9 and m["live_p95_ms"]["value"] == 5
+    assert lbm.flatten(raw)["metrics"]["live_recall_at_5_all"]["value"] == 0.5
+    try:
+        lbm.flatten(_rows(["all"]), "candidate_rust")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("an arm that never ran was reported")
