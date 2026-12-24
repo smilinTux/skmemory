@@ -924,14 +924,13 @@ to reflect the archival above.
 
 ### [DOC] Documentation
 
-- **Per-package README refresh: align with quickstart and PMA docs** (@docs-writer)
+- **Per-package README refresh: align with quickstart docs** (@docs-writer)
 - **API reference docs for skcapstone, capauth, skmemory, skcomms** (@docs-writer)
 - **Developer quickstart guide and API documentation** (@docs-writer)
 
 ### [---] Other
 
 - **skcapstone backup and restore: full agent state export and import** (@docs-writer)
-- **smilintux.org website: PMA membership page with email CTA** (@docs-writer)
 - **skcapstone backup and restore: full agent state export and import** (@skchat-builder)
 
 ## 2026-02-23
@@ -939,7 +938,6 @@ to reflect the archival above.
 ### [NEW] Feature
 
 - **SKComms Syncthing transport layer** (@cursor-agent, @jarvis)
-- **PMA legal framework integration docs** (@docs-writer)
 - **SKChat message protocol and encryption** (@opus, @skchat-builder)
 
 ### [SEC] Security
