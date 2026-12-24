@@ -20,10 +20,10 @@
 # Env contract (all optional):
 #   SKAGENT              agent to probe                  (default: lumina)
 #   SKMEMORY_HEALTH_DSN  pg DSN for the health probe     (default:
-#                        postgresql://postgres:skmemory@localhost:5432/skmemory
-#                        — the node-local dev default, same as the repo tests)
+#                        SKMEMORY_PG_DSN, else passwordless localhost
+#                        with ~/.pgpass)
 #   SKMEM_EMBED_URL      embed endpoint for the pg retrieval probe (default:
-#                        http://192.168.0.100:11434/api/embed)
+#                        SKMEMORY_EMBED_URL, else localhost)
 #   SKMEM_EMBED_MODEL    embed model                     (default: mxbai-embed-large)
 #   SKMEM_BACKUP_ROOT    backup lineage root             (default:
 #                        $HOME/.skcapstone/backups)
@@ -41,8 +41,8 @@ MEM="$AGENT_DIR/memory"
 STATE="$AGENT_DIR/skmem-health-state.json"
 OUTDIR="$AGENT_DIR/logs/skmem-health"; mkdir -p "$OUTDIR"
 D="$(date +%F)"; REPORT="$OUTDIR/${D}-skmem-health.md"
-PG_DSN="${SKMEMORY_HEALTH_DSN:-postgresql://postgres:skmemory@localhost:5432/skmemory}"
-EMBED_URL="${SKMEM_EMBED_URL:-http://192.168.0.100:11434/api/embed}"
+PG_DSN="${SKMEMORY_HEALTH_DSN:-${SKMEMORY_PG_DSN:-postgresql://postgres@localhost:5432/skmemory}}"
+EMBED_URL="${SKMEM_EMBED_URL:-${SKMEMORY_EMBED_URL:-http://localhost:11434/api/embed}}"
 EMBED_MODEL="${SKMEM_EMBED_MODEL:-mxbai-embed-large}"
 BROOT="${SKMEM_BACKUP_ROOT:-$HOME/.skcapstone/backups}"
 NOW=$(date +%s)

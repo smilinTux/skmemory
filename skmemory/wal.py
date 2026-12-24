@@ -20,6 +20,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_io import create_private
+
 logger = logging.getLogger("skmemory.wal")
 
 
@@ -39,6 +41,7 @@ class WriteAheadLog:
     def _append(self, entry: dict[str, Any]) -> None:
         """Append a single JSON line to the log."""
         try:
+            create_private(self.path)
             with self.path.open("a") as f:
                 f.write(json.dumps(entry, default=str) + "\n")
         except Exception as exc:

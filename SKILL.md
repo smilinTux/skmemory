@@ -182,8 +182,9 @@ skmemory backup --list
 ## Reader audience: who may see what
 
 Every memory carries a `context_tag`. A reader is the audience a result is for,
-and search enforces it in every retrieval arm (the allowed tag set is pushed into
-the query, not applied after the limit).
+and search enforces it in every retrieval arm. FTS5, pgvector and the graph filter
+inside their query; Postgres BM25, `LIKE` and temporal over-fetch and filter before
+fusion, so nothing hidden is returned but a declared reader can get fewer hits.
 
 | Reader string | Sees |
 |---|---|
@@ -197,7 +198,7 @@ the query, not applied after the limit).
 shared channel) as a non-owner. It is a CEILING: a per-call `reader` argument can
 only narrow it, never widen it, so an injected tool argument cannot escalate.
 
-Which tools honour it (enforced by a test over `TOOL_READER_POLICY`):
+Which tools honour it (`TOOL_READER_POLICY`, checked by the server on every call):
 
 - Filtered: `memory_search`, `memory_auto_context`, `memory_recall`, `memory_expand`, `memory_history`,
   `memory_list`, `memory_context`, `memory_graph`, `memory_health`,

@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_io import create_private
 from .config import SKMEMORY_HOME
 from .models import Memory
 from .store import MemoryStore
@@ -107,6 +108,7 @@ class AuditLog:
         record["chain_hash"] = self._next_chain_hash(record)
         self._chain_hash = record["chain_hash"]
 
+        create_private(self.path)
         with self.path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
@@ -201,7 +203,7 @@ class EncryptedFileBackend:
         except ImportError as exc:
             raise ImportError(
                 "python-gnupg is required for at-rest encryption. "
-                "Install with: pip install python-gnupg"
+                "Install with: pip install 'skmemory[fortress]'"
             ) from exc
 
         home = gnupg_home or os.path.expanduser("~/.gnupg")
