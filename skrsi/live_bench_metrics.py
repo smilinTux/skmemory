@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turn a live bench result, or the pinned live baseline, into an SKRSI metrics file.
 
-usage: live_bench_metrics.py INPUT_JSON OUT_METRICS_JSON
+usage: live_bench_metrics.py INPUT_JSON OUT_METRICS_JSON [ARM]
 
 INPUT_JSON is either the ``.rows.json`` that ``skmemory.eval.live_bench`` writes, or a
 ``skmemory.skrsi.baseline.v1`` file such as ``baselines/skmemory-retrieval-live-20261106.json``.
@@ -11,6 +11,10 @@ Both carry the candidate arm per query kind and its p95; this emits the live_* m
 A kind the run did not measure (a paraphrase set has no ``title`` kind) is null, so SKRSI
 reports it as missing, never as zero. ``sabotage_tested`` is false because no test proves a
 sabotaged arm turns the live bench red; SKRSI then caps the outcome, which is the honest result.
+
+ARM (rows files only, default ``candidate``) picks the arm to report as production. A run made with
+``live_bench --rust`` holds both engines on the same queries: emit ``candidate`` for the baseline and
+``candidate_rust`` for the treatment.
 """
 
 import json
@@ -111,8 +115,12 @@ NOISE_RATIO = 0.02
 NOISE_P95_MS = 300.0
 
 
-def flatten(raw: dict) -> dict:
+def flatten(raw: dict, arm: str = "candidate") -> dict:
     is_base = raw.get("schema") == "skmemory.skrsi.baseline.v1"
+    if arm != "candidate":
+        if is_base or arm not in raw["arms"]:
+            raise ValueError(f"{arm} was not measured in this input")
+        raw = {**raw, "arms": {**raw["arms"], "candidate": raw["arms"][arm]}}
     recall, mrr, p95, n, cohort = (_from_baseline if is_base else _from_rows)(raw)
     margin = _margin((_arms_from_baseline if is_base else _arms_from_rows)(raw))
 
@@ -165,10 +173,10 @@ def flatten(raw: dict) -> dict:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4):
         sys.exit(__doc__)
     with open(sys.argv[1], encoding="utf-8") as fh:
-        doc = flatten(json.load(fh))
+        doc = flatten(json.load(fh), *sys.argv[3:])
     with open(sys.argv[2], "w", encoding="utf-8") as fh:
         json.dump(doc, fh, indent=2, sort_keys=True)
         fh.write("\n")
