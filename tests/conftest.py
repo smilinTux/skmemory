@@ -19,6 +19,8 @@ import re
 import tempfile
 from pathlib import Path
 
+import pytest
+
 # ── Bootstrap a throw-away test agent ─────────────────────────────────────────
 # Must happen at module level (not inside a fixture) so it takes effect before
 # pytest imports test files that themselves import skmemory.
@@ -198,3 +200,23 @@ def pytest_collection_modifyitems(config, items):
         reason = listed.get(item.nodeid)
         if reason:
             item.add_marker(pytest.mark.skip(reason=f"allowed rust-engine diff: {reason}"))
+
+
+@pytest.fixture(autouse=True)
+def _isolate_audience_config():
+    """Undo what the engine shim exports in-process.
+
+    ``engine.ensure_audience_config`` writes ``SKMEMORY_AUDIENCE_CONFIG`` and may
+    repoint ``audience._DEFAULT_CONFIG_PATH``. Left behind, a later test that
+    patches the default gets the earlier test's config instead.
+    """
+    from skmemory import audience, engine
+
+    env = os.environ.get(engine.AUDIENCE_ENV)
+    saved = (audience._DEFAULT_CONFIG_PATH, engine._set_by_shim)
+    yield
+    audience._DEFAULT_CONFIG_PATH, engine._set_by_shim = saved
+    if env is None:
+        os.environ.pop(engine.AUDIENCE_ENV, None)
+    else:
+        os.environ[engine.AUDIENCE_ENV] = env
