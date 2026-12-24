@@ -82,9 +82,9 @@ logger = logging.getLogger(__name__)
 # same node end up in different databases. The `lumina_knowledge`-class graph is a
 # derived cache: rebuild it from the synced flat JSON via `sync_all`, never a remote
 # primary/replica.
-DEFAULT_DSN = os.environ.get(
-    "SKMEMORY_PG_DSN", "postgresql://postgres:skmemory@localhost:5432/skmemory"
-)
+# No password here: without SKMEMORY_PG_DSN, libpq uses PGPASSWORD or ~/.pgpass, and an
+# unconfigured node fails to authenticate instead of trying a published default.
+DEFAULT_DSN = os.environ.get("SKMEMORY_PG_DSN", "postgresql://postgres@localhost:5432/skmemory")
 
 # Graph names are interpolated directly into SQL text (the `cypher('{graph}', ...)`
 # call takes a literal, not a bind parameter for the graph name) so we validate

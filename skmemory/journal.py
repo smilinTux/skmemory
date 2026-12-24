@@ -33,6 +33,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from .atomic_io import create_private
 from .config import SKMEMORY_HOME
 
 DEFAULT_JOURNAL_PATH = str(SKMEMORY_HOME / "journal.md")
@@ -190,6 +191,7 @@ class Journal:
                 f"> {self.path.name} and the other shards by date.*\n\n"
                 "---\n\n"
             )
+        create_private(target)
         target.write_text(header, encoding="utf-8")
 
     def _sections(self) -> list[str]:

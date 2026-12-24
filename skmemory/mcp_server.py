@@ -732,8 +732,9 @@ _READER_TOOLS = frozenset(
     }
 )
 
-# Every registered tool is in exactly one class (enforced by a test), so a new
-# tool cannot ship without a decision about the reader ceiling.
+# Every registered tool is in exactly one class. ``call_tool`` reads this table on
+# every call: owner-only tools are refused to a declared reader and a tool with no
+# entry is refused to everyone. Filtered tools apply the reader in their own query.
 _FILTERED = "filtered"
 _OWNER_ONLY = "owner-only"
 _EXEMPT = "exempt"
@@ -792,6 +793,14 @@ def _owner_only(arguments: dict, tool: str) -> list[TextContent] | None:
 @server.call_tool()
 async def call_tool(name: str, arguments: dict) -> list[TextContent]:
     try:
+        # Enforced here from the table, before any store is opened, so a tool cannot
+        # ship owner-only on paper and open in code. No entry is a refusal.
+        policy = TOOL_READER_POLICY.get(name)
+        if policy is None:
+            return _error_response(f"Unknown tool: {name}")
+        if policy[0] == _OWNER_ONLY and (refused := _owner_only(arguments, name)) is not None:
+            return refused
+
         store = _get_store()
 
         if name == "memory_store":
@@ -923,8 +932,6 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             return _json_response([_reader_memory_dict(store, m, reader) for m in memories])
 
         elif name == "memory_forget":
-            if (refused := _owner_only(arguments, "memory_forget")) is not None:
-                return refused
             memory_id = arguments["memory_id"]
             # Full forget/redaction cascade across every store, returning a
             # per-store verification report (flat, index.db, skmem-pg,
@@ -933,8 +940,6 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             return _json_response(report.to_dict())
 
         elif name == "memory_promote":
-            if (refused := _owner_only(arguments, "memory_promote")) is not None:
-                return refused
             memory_id = arguments["memory_id"]
             target_str = arguments["target"]
             summary = arguments.get("summary", "")
@@ -953,8 +958,6 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             )
 
         elif name == "memory_consolidate":
-            if (refused := _owner_only(arguments, "memory_consolidate")) is not None:
-                return refused
             session_id = arguments["session_id"]
             summary = arguments["summary"]
             consolidated = store.consolidate_session(session_id, summary)
@@ -972,14 +975,10 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             return _json_response(context)
 
         elif name == "memory_export":
-            if (refused := _owner_only(arguments, "memory_export")) is not None:
-                return refused
             path = store.export_backup()
             return _json_response({"exported": True, "path": path})
 
         elif name == "memory_import":
-            if (refused := _owner_only(arguments, "memory_import")) is not None:
-                return refused
             backup_path = arguments["backup_path"]
             count = store.import_backup(backup_path)
             return _json_response({"imported": count, "path": backup_path})
@@ -1028,8 +1027,6 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
                 return _error_response(f"Unknown graph action: {action}")
 
         elif name == "memory_verify":
-            if (refused := _owner_only(arguments, "memory_verify")) is not None:
-                return refused
             from .config import SKMEMORY_HOME
             from .fortress import FortifiedMemoryStore
 
@@ -1042,8 +1039,6 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             return _json_response(result)
 
         elif name == "memory_audit":
-            if (refused := _owner_only(arguments, "memory_audit")) is not None:
-                return refused
             from .config import SKMEMORY_HOME
             from .fortress import AuditLog
 
@@ -1054,8 +1049,6 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
         # ── Synthesis & Auto-Context tools ────────────────────
         elif name == "memory_synthesize_daily":
-            if (refused := _owner_only(arguments, "memory_synthesize_daily")) is not None:
-                return refused
             from .journal import Journal
             from .synthesis import JournalSynthesizer
 
@@ -1072,8 +1065,6 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             )
 
         elif name == "memory_synthesize_dreams":
-            if (refused := _owner_only(arguments, "memory_synthesize_dreams")) is not None:
-                return refused
             from .journal import Journal
             from .synthesis import JournalSynthesizer
 
@@ -1293,8 +1284,6 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             )
 
         elif name in ("memory_remind", "memory_intentions", "memory_intention_done"):
-            if (refused := _owner_only(arguments, name)) is not None:
-                return refused
             return _intention_tool(store, name, arguments)
 
         else:

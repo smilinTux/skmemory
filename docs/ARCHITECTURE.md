@@ -158,8 +158,11 @@ concurrently and fuses them. Each arm reports its own outcome (`ok`, `abstained`
 | `graph` | AGE one-hop entity expansion | `SKMEMORY_GRAPH_ARM=on` (default OFF) |
 
 Filters (`layer`, `tags`, `source`, `context_tag`, `as_of`, the reader's allowed tag set)
-are pushed into each arm's own query, because a predicate applied after a limit silently
-returns fewer rows and hides the difference between filtered-empty and empty.
+are pushed into each arm's own query where the arm supports it, because a predicate applied
+after a limit silently returns fewer rows. The reader's tag set is pushed into SQLite FTS5,
+pgvector and the graph. Postgres BM25, the SQLite `LIKE` fallback and the temporal arm
+over-fetch (`max(3 * limit, 25)`) and apply it before fusion, and every hydrated row is
+re-checked, so nothing hidden is returned but those arms can come back short.
 
 **Merge.** The default strategy pins the head of the ranking, then fills by rank-depth
 interleave across the live arms (`SKMEMORY_FUSION_FILL=rrf` selects RRF fill,
@@ -372,7 +375,7 @@ Used by `session-to-memory.py` (archive hook) and Claude Code Stop/PreCompact ho
 
 The store resolves one agent's memory home and, in skmem-pg, filters every query by the
 agent. The reader's allowed `context_tag` set and the layer, tag, source and `as_of`
-filters travel into each arm's own query (see "Search" above). The query sanitizer runs
+filters are applied to each arm (see "Search" above for which ones filter in the query). The query sanitizer runs
 before embedding.
 
 ```mermaid
