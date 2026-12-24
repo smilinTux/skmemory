@@ -3160,7 +3160,7 @@ def search_deep(ctx, query: str, agent: str | None, limit: int):
     Returns full memory details (token-heavy).
 
     Examples:
-        skmemory search-deep "project gentis"
+        skmemory search-deep "project atlas"
         skmemory search-deep "architecture decisions" --limit 20
     """
     if not resolve_reader(None).unrestricted:

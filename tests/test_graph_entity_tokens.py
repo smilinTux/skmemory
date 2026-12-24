@@ -94,11 +94,11 @@ def test_a_single_token_equal_to_the_query_is_not_queried_twice():
 
 
 def test_stopwords_are_not_looked_up():
-    be = _backend({"Casey": ["c1"]})
-    be.search_by_entity_tokens("what did Casey say about the invoice", limit=10)
+    be = _backend({"Erin": ["c1"]})
+    be.search_by_entity_tokens("what did Erin say about the invoice", limit=10)
     for stop in ("what", "did", "say", "about", "the"):
         assert stop not in be.calls, f"looked up stopword {stop!r}"
-    assert "Casey" in be.calls
+    assert "Erin" in be.calls
 
 
 def test_short_tokens_are_not_looked_up():

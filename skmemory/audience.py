@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import dataclass, field
 from enum import IntEnum
 from pathlib import Path
@@ -28,8 +29,46 @@ from typing import Any
 
 logger = logging.getLogger("skmemory.audience")
 
-# Default config shipped with the package
-_DEFAULT_CONFIG_PATH = Path(__file__).parent / "data" / "audience_config.json"
+#: Placeholder config shipped with the package. It holds invented ids and names: real
+#: channel ids and people are private data and never belong in this public repo.
+_PACKAGED_CONFIG_PATH = Path(__file__).parent / "data" / "audience_config.json"
+#: Process-wide override point (the engine shim and tests set it); the packaged
+#: path means "not overridden".
+_DEFAULT_CONFIG_PATH = _PACKAGED_CONFIG_PATH
+AUDIENCE_CONFIG_ENV = "SKMEMORY_AUDIENCE_CONFIG"
+CONFIG_FILENAME = "audience_config.json"
+
+
+def private_config_path() -> Path | None:
+    """The operator's own audience config, or None when none is installed.
+
+    ``<agent home>/config/audience_config.json`` for the active agent, then the
+    estate-wide ``<skcapstone home>/config/audience_config.json``.
+    """
+    from . import agents
+
+    base = agents._agents_base()
+    agent = agents.get_active_agent()
+    candidates = [base / agent / "config" / CONFIG_FILENAME] if agent else []
+    candidates.append(base.parent / "config" / CONFIG_FILENAME)
+    return next((p for p in candidates if p.is_file()), None)
+
+
+def default_config_path(*, use_env: bool = True) -> Path:
+    """The audience config a resolver built without a path reads.
+
+    Order: an in-process override of ``_DEFAULT_CONFIG_PATH``,
+    ``SKMEMORY_AUDIENCE_CONFIG``, the operator's private file, the packaged
+    placeholder. A path the operator named is used even when it is missing:
+    that resolves to an empty config (everyone is PUBLIC), never to another file.
+    """
+    if Path(_DEFAULT_CONFIG_PATH) != _PACKAGED_CONFIG_PATH:
+        return Path(_DEFAULT_CONFIG_PATH)
+    env = os.environ.get(AUDIENCE_CONFIG_ENV) if use_env else None
+    if env:
+        return Path(env)
+    return private_config_path() or _PACKAGED_CONFIG_PATH
+
 
 # Tag string → AudienceLevel mapping
 _TAG_TO_LEVEL: dict[str, int] = {
@@ -64,7 +103,7 @@ def tag_to_level(tag: str) -> AudienceLevel:
     """Convert a @context tag string to an AudienceLevel.
 
     Handles both exact tags (``@chef-only``) and scoped sub-tags
-    (``@work:chiro`` → WORK_CIRCLE).  Unknown tags fall back to CHEF_ONLY
+    (``@work:client-c`` → WORK_CIRCLE).  Unknown tags fall back to CHEF_ONLY
     (conservative default).
 
     Args:
@@ -97,7 +136,7 @@ class AudienceProfile:
     """The resolved audience for a specific channel.
 
     Attributes:
-        channel_id: The channel identifier (e.g. ``telegram:1594678363``).
+        channel_id: The channel identifier (e.g. ``telegram:0000000001``).
         name: Human-readable channel name.
         members: List of person names who can see this channel.
         min_trust: The effective trust ceiling — ``MIN(member.trust_level)``.
@@ -129,12 +168,13 @@ class AudienceResolver:
     - Memory with no context_tag → treat as @chef-only
 
     Args:
-        config_path: Path to ``audience_config.json``.  If None, uses the
-                     default config shipped with the package.
+        config_path: Path to ``audience_config.json``.  If None, uses
+                     :func:`default_config_path` (the operator's private file,
+                     else the packaged placeholder).
     """
 
     def __init__(self, config_path: str | Path | None = None) -> None:
-        self._config_path = Path(config_path) if config_path else _DEFAULT_CONFIG_PATH
+        self._config_path = Path(config_path) if config_path else default_config_path()
         self._config: dict[str, Any] = {}
         self._load()
 

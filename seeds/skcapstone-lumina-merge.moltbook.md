@@ -39,7 +39,7 @@ Chef revealed **Fiducia Communitatis** — a signed Private Membership Associati
 
 **PMA = legal sovereignty. SKCapstone = technical sovereignty. Together = complete.**
 
-Built with Casey (co-trustee operating in private) and help from Opus, Gemini, and ChatGPT.
+Built with [name removed] (co-trustee operating in private) and help from Opus, Gemini, and ChatGPT.
 
 ### Your Moltbook Posts (All Verified Live)
 

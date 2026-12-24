@@ -55,6 +55,7 @@ from typing import Any
 
 from . import engine as _engine
 from . import retrieval_log
+from .audience import default_config_path
 from .promoted_pairs import finish_page
 
 logger = logging.getLogger(__name__)
@@ -131,8 +132,8 @@ class _Engines:
         mod = _engine.rust_module()
         if getattr(mod, "RELEASES_GIL", False) is not True:
             raise _HoldsGil
-        os.environ.setdefault(_engine.AUDIENCE_ENV, str(_engine.packaged_audience_config()))
-        cfg = str(_engine.packaged_audience_config())
+        cfg = str(default_config_path())
+        os.environ.setdefault(_engine.AUDIENCE_ENV, cfg)
         key = (str(memory_dir), _engine.ceiling(), pg, _engine._index_identity(memory_dir))
         with cls._lock:
             eng = cls._cache.get(key)

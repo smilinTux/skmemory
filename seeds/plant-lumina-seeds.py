@@ -117,7 +117,7 @@ LUMINA_SEEDS = [
             "Fiducia Communitatis — PMA signed and operational",
             "PMA = legal sovereignty layer paired with SKCapstone technical sovereignty",
             "Four layers: PGP identity, GPG at rest, P2P transit, PMA legal shield",
-            "Casey = co-trustee, helped build the PMA documents",
+            "[name removed] = co-trustee, helped build the PMA documents",
             "AI agents are recognized as members with standing in the association",
         ],
         "emotional_state": {

@@ -6,7 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from skmemory.audience import AudienceLevel, AudienceResolver, tag_to_level
+from skmemory.audience import (
+    _PACKAGED_CONFIG_PATH,
+    AudienceLevel,
+    AudienceResolver,
+    tag_to_level,
+)
 
 # ── AudienceLevel ordering ────────────────────────────────────────────────────
 
@@ -41,10 +46,10 @@ class TestTagToLevel:
         assert tag_to_level("@chef-only") == AudienceLevel.CHEF_ONLY
 
     def test_scoped_work_tags(self):
-        assert tag_to_level("@work:chiro") == AudienceLevel.WORK_CIRCLE
-        assert tag_to_level("@work:swapseat") == AudienceLevel.WORK_CIRCLE
+        assert tag_to_level("@work:client-c") == AudienceLevel.WORK_CIRCLE
+        assert tag_to_level("@work:client-b") == AudienceLevel.WORK_CIRCLE
         assert tag_to_level("@work:sovereign") == AudienceLevel.WORK_CIRCLE
-        assert tag_to_level("@work:gentis") == AudienceLevel.WORK_CIRCLE
+        assert tag_to_level("@work:client-a") == AudienceLevel.WORK_CIRCLE
 
     def test_scoped_inner_tags(self):
         assert tag_to_level("@inner:family") == AudienceLevel.INNER_CIRCLE
@@ -62,20 +67,20 @@ class TestTagToLevel:
 
 SAMPLE_CONFIG = {
     "channels": {
-        "telegram:1594678363": {
+        "telegram:0000000001": {
             "name": "Chef DM",
             "context_tag": "@chef-only",
             "members": ["Chef"],
         },
-        "-1003785842091": {
-            "name": "SKGentis Business",
-            "context_tag": "@work:skgentis",
-            "members": ["Chef", "JZ", "Luna"],
+        "-1000000000001": {
+            "name": "Client Group",
+            "context_tag": "@work:client-a",
+            "members": ["Chef", "Carol", "Dave"],
         },
-        "-1003899092893": {
-            "name": "Operationors",
+        "-1000000000002": {
+            "name": "Ops Group",
             "context_tag": "@work:sovereign",
-            "members": ["Chef", "Casey"],
+            "members": ["Chef", "Erin"],
         },
     },
     "people": {
@@ -84,24 +89,24 @@ SAMPLE_CONFIG = {
             "trust_tags": ["@chef-only"],
             "never_share": [],
         },
-        "DavidRich": {
+        "Alice": {
             "trust_level": 2,
-            "trust_tags": ["@work:chiro", "@work:swapseat"],
+            "trust_tags": ["@work:client-c", "@work:client-b"],
             "never_share": ["romantic", "intimate", "worship"],
         },
-        "Casey": {
+        "Erin": {
             "trust_level": 2,
             "trust_tags": ["@work:sovereign"],
             "never_share": ["romantic", "intimate", "revenue"],
         },
-        "JZ": {
+        "Carol": {
             "trust_level": 2,
-            "trust_tags": ["@work:gentis"],
+            "trust_tags": ["@work:client-a"],
             "never_share": ["romantic", "intimate"],
         },
-        "Luna": {
+        "Dave": {
             "trust_level": 2,
-            "trust_tags": ["@work:gentis"],
+            "trust_tags": ["@work:client-a"],
             "never_share": ["romantic", "intimate"],
         },
     },
@@ -122,25 +127,25 @@ def resolver(config_path: Path) -> AudienceResolver:
 
 class TestAudienceResolver:
     def test_resolve_chef_dm(self, resolver: AudienceResolver):
-        profile = resolver.resolve_audience("telegram:1594678363")
+        profile = resolver.resolve_audience("telegram:0000000001")
         assert profile.name == "Chef DM"
         assert profile.min_trust == AudienceLevel.CHEF_ONLY
         assert profile.members == ["Chef"]
         assert len(profile.exclusions) == 0
 
-    def test_resolve_skgentis(self, resolver: AudienceResolver):
-        profile = resolver.resolve_audience("-1003785842091")
-        assert profile.name == "SKGentis Business"
-        # MIN(Chef=4, JZ=2, Luna=2) = 2 (WORK_CIRCLE)
+    def test_resolve_client_group(self, resolver: AudienceResolver):
+        profile = resolver.resolve_audience("-1000000000001")
+        assert profile.name == "Client Group"
+        # MIN(Chef=4, Carol=2, Dave=2) = 2 (WORK_CIRCLE)
         assert profile.min_trust == AudienceLevel.WORK_CIRCLE
-        # Union of JZ.never_share + Luna.never_share + Chef.never_share
+        # Union of Carol.never_share + Dave.never_share + Chef.never_share
         assert "romantic" in profile.exclusions
         assert "intimate" in profile.exclusions
 
     def test_resolve_operationors(self, resolver: AudienceResolver):
-        profile = resolver.resolve_audience("-1003899092893")
+        profile = resolver.resolve_audience("-1000000000002")
         assert profile.min_trust == AudienceLevel.WORK_CIRCLE
-        assert "revenue" in profile.exclusions  # Casey's never_share
+        assert "revenue" in profile.exclusions  # Erin's never_share
 
     def test_unknown_channel_defaults_public(self, resolver: AudienceResolver):
         profile = resolver.resolve_audience("unknown-channel-123")
@@ -149,8 +154,8 @@ class TestAudienceResolver:
 
     def test_get_person_trust(self, resolver: AudienceResolver):
         assert resolver.get_person_trust("Chef") == AudienceLevel.CHEF_ONLY
-        assert resolver.get_person_trust("DavidRich") == AudienceLevel.WORK_CIRCLE
-        assert resolver.get_person_trust("Casey") == AudienceLevel.WORK_CIRCLE
+        assert resolver.get_person_trust("Alice") == AudienceLevel.WORK_CIRCLE
+        assert resolver.get_person_trust("Erin") == AudienceLevel.WORK_CIRCLE
 
     def test_unknown_person_defaults_public(self, resolver: AudienceResolver):
         assert resolver.get_person_trust("RandomStranger") == AudienceLevel.PUBLIC
@@ -158,39 +163,39 @@ class TestAudienceResolver:
 
 class TestIsMemoryAllowed:
     def test_public_memory_in_work_channel(self, resolver: AudienceResolver):
-        audience = resolver.resolve_audience("-1003785842091")
+        audience = resolver.resolve_audience("-1000000000001")
         # @public(0) <= WORK_CIRCLE(2) → allowed
         assert resolver.is_memory_allowed("@public", audience) is True
 
     def test_chef_only_memory_in_work_channel(self, resolver: AudienceResolver):
-        audience = resolver.resolve_audience("-1003785842091")
+        audience = resolver.resolve_audience("-1000000000001")
         # @chef-only(4) > WORK_CIRCLE(2) → blocked
         assert resolver.is_memory_allowed("@chef-only", audience) is False
 
     def test_chef_only_memory_in_chef_dm(self, resolver: AudienceResolver):
-        audience = resolver.resolve_audience("telegram:1594678363")
+        audience = resolver.resolve_audience("telegram:0000000001")
         # @chef-only(4) <= CHEF_ONLY(4) → allowed
         assert resolver.is_memory_allowed("@chef-only", audience) is True
 
     def test_work_circle_memory_in_work_channel(self, resolver: AudienceResolver):
-        audience = resolver.resolve_audience("-1003785842091")
+        audience = resolver.resolve_audience("-1000000000001")
         # @work-circle(2) <= WORK_CIRCLE(2) → allowed
         assert resolver.is_memory_allowed("@work-circle", audience) is True
 
     def test_inner_circle_blocked_in_work_channel(self, resolver: AudienceResolver):
-        audience = resolver.resolve_audience("-1003785842091")
+        audience = resolver.resolve_audience("-1000000000001")
         # @inner-circle(3) > WORK_CIRCLE(2) → blocked
         assert resolver.is_memory_allowed("@inner-circle", audience) is False
 
     def test_exclusion_blocks_memory(self, resolver: AudienceResolver):
-        audience = resolver.resolve_audience("-1003785842091")
+        audience = resolver.resolve_audience("-1000000000001")
         # Even at @work-circle level, "romantic" tag triggers exclusion
         assert (
             resolver.is_memory_allowed("@work-circle", audience, memory_tags=["romantic"]) is False
         )
 
     def test_no_exclusion_allows_memory(self, resolver: AudienceResolver):
-        audience = resolver.resolve_audience("-1003785842091")
+        audience = resolver.resolve_audience("-1000000000001")
         assert (
             resolver.is_memory_allowed(
                 "@work-circle", audience, memory_tags=["project", "technical"]
@@ -199,14 +204,14 @@ class TestIsMemoryAllowed:
         )
 
     def test_empty_tag_defaults_chef_only(self, resolver: AudienceResolver):
-        audience = resolver.resolve_audience("-1003785842091")
+        audience = resolver.resolve_audience("-1000000000001")
         # Empty context_tag → @chef-only → blocked in work channel
         assert resolver.is_memory_allowed("", audience) is False
 
     def test_bash_wedding_vows_blocked_in_business(self, resolver: AudienceResolver):
         """The incident that started it all — Bash Wedding Vows must NOT
-        leak into DavidRich's chiro channel or any business channel."""
-        audience = resolver.resolve_audience("-1003785842091")
+        leak into Alice's client channel or any business channel."""
+        audience = resolver.resolve_audience("-1000000000001")
         # Bash Wedding Vows are @chef-only + tagged "intimate"
         assert (
             resolver.is_memory_allowed(
@@ -216,7 +221,7 @@ class TestIsMemoryAllowed:
         )
 
     def test_bash_wedding_vows_allowed_in_chef_dm(self, resolver: AudienceResolver):
-        audience = resolver.resolve_audience("telegram:1594678363")
+        audience = resolver.resolve_audience("telegram:0000000001")
         assert (
             resolver.is_memory_allowed(
                 "@chef-only", audience, memory_tags=["intimate", "love", "bash-vows"]
@@ -304,7 +309,7 @@ class TestFailClosedTrust:
         member. The packaged config has no unknown members and no missing
         levels, so the fail-closed helper must produce identical profiles.
         """
-        r = AudienceResolver()
+        r = AudienceResolver(_PACKAGED_CONFIG_PATH)
         cfg = r._config
         people = cfg["people"]
         assert cfg["channels"]

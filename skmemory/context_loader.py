@@ -11,7 +11,7 @@ Usage:
     context = loader.load_active_context()  # Token-optimized
 
     # Deep search when needed
-    results = loader.deep_search("project gentis")
+    results = loader.deep_search("project atlas")
 """
 
 from __future__ import annotations
