@@ -102,6 +102,10 @@ def _read(path: Path) -> tuple[dict[str, Any], Memory] | None:
 
 
 def _find_flat(base: Path, memory_id: str) -> Path | None:
+    from .invalid_records import is_safe_memory_id
+
+    if not is_safe_memory_id(memory_id):
+        return None
     for layer in MemoryLayer:
         p = base / layer.value / f"{memory_id}.json"
         if p.is_file():
