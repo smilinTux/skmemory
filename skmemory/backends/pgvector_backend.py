@@ -154,9 +154,9 @@ class StubOverwriteRefused(RuntimeError):
 # Default to the node-local writable port; `SKMEMORY_PG_DSN` overrides per node.
 # (Was :5433, the retired standby port, which made an unconfigured node target
 # a read-only replica where every save()/delete() raised.)
-DEFAULT_DSN = os.environ.get(
-    "SKMEMORY_PG_DSN", "postgresql://postgres:skmemory@localhost:5432/skmemory"
-)
+# No password here: without SKMEMORY_PG_DSN, libpq uses PGPASSWORD or ~/.pgpass, and an
+# unconfigured node fails to authenticate instead of trying a published default.
+DEFAULT_DSN = os.environ.get("SKMEMORY_PG_DSN", "postgresql://postgres@localhost:5432/skmemory")
 DEFAULT_EMBED_URL = os.environ.get("SKMEMORY_EMBED_URL", "http://localhost:11434/api/embed")
 DEFAULT_EMBED_MODEL = os.environ.get("SKMEMORY_EMBED_MODEL", "mxbai-embed-large")
 VECTOR_DIM = 1024

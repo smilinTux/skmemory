@@ -39,7 +39,7 @@ Env contract:
 | `--all` / `--agents a,b,c` | - | reconcile every provisioned agent, or an explicit list (see below) |
 | `--dry-run` | off | report every count (flat/pg/missing/shared/stub_skipped/would-prune/would-embed); issues zero mutating SQL and never calls the embed endpoint. Safe against production data. |
 | `--force-stubs` | off | backfill a flat file carrying the `recovered_from_sqlite_preview` stub marker anyway (default: refuse, loudly) |
-| `EMBED_URL` | `http://192.168.0.100:11434/api/embed` | mxbai embed endpoint |
+| `EMBED_URL` | `SKMEMORY_EMBED_URL`, else `http://localhost:11434/api/embed` | mxbai embed endpoint |
 | `EMBED_MODEL` | `mxbai-embed-large` | embed model |
 
 Talks to the node-LOCAL container via `docker exec skmem-pg psql` (no host
@@ -130,19 +130,17 @@ is deterministic — no LLM decides "healthy".
 | Var | Default | Meaning |
 | --- | --- | --- |
 | `SKAGENT` | `lumina` | agent to probe |
-| `SKMEMORY_HEALTH_DSN` | `postgresql://postgres:skmemory@localhost:5432/skmemory` | pg DSN for the probe (node-local dev default, matches the repo tests) |
-| `SKMEM_EMBED_URL` | `http://192.168.0.100:11434/api/embed` | embed endpoint for the functional pg retrieval probe |
+| `SKMEMORY_HEALTH_DSN` | `SKMEMORY_PG_DSN`, else `postgresql://postgres@localhost:5432/skmemory` | pg DSN for the probe |
+| `SKMEM_EMBED_URL` | `SKMEMORY_EMBED_URL`, else `http://localhost:11434/api/embed` | embed endpoint for the functional pg retrieval probe |
 | `SKMEM_EMBED_MODEL` | `mxbai-embed-large` | embed model |
 | `SKMEM_BACKUP_ROOT` | `$HOME/.skcapstone/backups` | GFS + `<agent>-memory` backup lineage root |
 | `SKALERT_LIB` | `$HOME/.hermes/scripts/lib/skalert.sh` | optional sk-alert helper to source |
 
 ## Secrets
 
-No secret values are committed. The one credential-shaped default,
-`postgresql://postgres:skmemory@localhost:5432/skmemory`, is the node-LOCAL
-skmem-pg dev password already used throughout the repo (see
-`tests/test_reconcile_invariant.py`, `skmemory/backends/*`). It is not a
-production secret; override it per node with `SKMEMORY_HEALTH_DSN`.
+No secret values are committed, and no default carries a password. Set
+`SKMEMORY_PG_DSN` (or `SKMEMORY_HEALTH_DSN` for the probe alone), or use
+`~/.pgpass`.
 
 ## Scheduling
 

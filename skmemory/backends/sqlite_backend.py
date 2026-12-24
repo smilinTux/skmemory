@@ -36,7 +36,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .. import fts_local, wal_guard
-from ..atomic_io import atomic_write_text
+from ..atomic_io import atomic_write_text, create_private
 from ..config import SKMEMORY_HOME
 from ..decay import REINFORCE_IMPORTANCE_STEP, initial_importance
 from ..invalid_records import is_safe_memory_id, require_memory_id
@@ -307,6 +307,7 @@ class SQLiteBackend(BaseBackend):
         return self._conn
 
     def _open_conn(self) -> sqlite3.Connection:
+        create_private(self._db_path)
         conn = sqlite3.connect(
             str(self._db_path),
             check_same_thread=False,

@@ -24,10 +24,10 @@ rules, the crypto posture (honestly), and how to report a vulnerability.
 
 | Asset | Threat | Mitigation |
 |---|---|---|
-| Flat-file memories (source of truth) | Disk/host compromise; exfiltration | Local-only storage on operator hardware; Syncthing over the operator's own LAN/tailnet; optional `VaultedSQLiteBackend` PGP-seals sensitive memory at rest. |
-| Vault passphrase / GPG key | Leak into logs/transcripts | Passphrase supplied via gpg-agent only; **never** stored in repo or config; never logged. |
+| Flat-file memories (source of truth) | Disk/host compromise; exfiltration | Local-only storage on operator hardware; Syncthing over the operator's own LAN/tailnet; files are created owner-only (0600); optional `VaultedSQLiteBackend` encrypts memory files at rest (AES-256-GCM). |
+| Vault passphrase / GPG key | Leak into logs/transcripts | The vault passphrase is passed in by the caller; the GPG key stays in the operator's keyring. **Never** stored in repo or config; never logged. |
 | Audience leakage (wrong reader) | A private memory surfaced to the wrong channel/person | KYA audience gating (`audience.py`, `data/audience_config.json`, `docs/admission_policy.md`) filters by channel + people trust. |
-| Tampering with stored memory | Silent edit/forgery of history | `FortifiedMemoryStore` integrity seals + tamper detection + append-only audit log (`docs/FORTRESS_SOP.md`). |
+| Tampering with stored memory | Silent edit/forgery of history | Partial: an unkeyed SHA-256 checksum catches corruption and careless edits, not an attacker who can recompute it. `FortifiedMemoryStore` adds alerts and a chain-hashed audit log (`docs/FORTRESS_SOP.md`). |
 | Dependency supply chain | Malicious/compromised dependency | Pinned deps in `pyproject.toml`; minimal default install; optional backends are opt-in extras. |
 
 ---
@@ -35,8 +35,8 @@ rules, the crypto posture (honestly), and how to report a vulnerability.
 ## Secret handling rules (hard rules)
 
 - **Never** inline a live secret in the repo, docs, tests, or commit history.
-- The vaulted backend seals at rest to the operator's **GPG key**; the passphrase is
-  held by **gpg-agent**, not by skmemory.
+- The vault backend derives its key from a passphrase the caller supplies. The GPG
+  backend (`fortress.py`) uses the operator's keyring; **gpg-agent** holds that passphrase.
 - Vector/embed endpoints are LAN/local URLs — no API keys leave the box.
 - Audience-gated (KYA) and vaulted content must **not** be echoed into unscoped logs.
 
@@ -44,9 +44,11 @@ rules, the crypto posture (honestly), and how to report a vulnerability.
 
 ## Cryptography posture (honest claims)
 
-skmemory's only cryptographic surface is **memory-at-rest sealing** via classical
-OpenPGP (the `VaultedSQLiteBackend` / `vault.py`), typically Ed25519/RSA key +
-AES-256 symmetric. Maturity tier: **T0 — Classical**.
+By default memories are **not encrypted**: they are plain JSON files with an unkeyed
+SHA-256 checksum. Two opt-in backends encrypt the files at rest: `VaultedSQLiteBackend`
+(`vault.py`, AES-256-GCM, key derived from a passphrase with PBKDF2-SHA256) and
+`EncryptedFileBackend` (`fortress.py`, OpenPGP through the system GPG). Maturity tier:
+**T0, Classical**.
 
 - skmemory performs **no** key exchange, KEM, or signature negotiation of its own.
 - There is **no** hybrid post-quantum key establishment today. A hybrid combiner
