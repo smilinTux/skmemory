@@ -39,7 +39,7 @@ from .. import fts_local, wal_guard
 from ..atomic_io import atomic_write_text
 from ..config import SKMEMORY_HOME
 from ..decay import REINFORCE_IMPORTANCE_STEP, initial_importance
-from ..invalid_records import require_memory_id
+from ..invalid_records import is_safe_memory_id, require_memory_id
 from ..models import Memory, MemoryLayer
 from ..pytest_guard import assert_write_allowed
 from ..stub_markers import STUB_METADATA_KEY, TRUNCATED_PREVIEW_SUFFIX
@@ -471,6 +471,9 @@ class SQLiteBackend(BaseBackend):
         Returns:
             Optional[Path]: Path to the file if found.
         """
+        if not is_safe_memory_id(memory_id):
+            return None  # an ID that names a path outside the store reads as not found
+        memory_id = memory_id.strip()
         try:
             conn = self._get_conn()
             row = conn.execute(

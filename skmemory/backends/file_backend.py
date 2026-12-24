@@ -25,7 +25,7 @@ from typing import Any
 from .. import sealing as _sealing
 from ..atomic_io import atomic_write_text
 from ..config import SKMEMORY_HOME
-from ..invalid_records import require_memory_id
+from ..invalid_records import is_safe_memory_id, require_memory_id
 from ..models import Memory, MemoryLayer
 from ..pytest_guard import assert_write_allowed
 from ..sealing import SealVerdict
@@ -143,6 +143,9 @@ class FileBackend(BaseBackend):
         Returns:
             Optional[Path]: Path to the file if found.
         """
+        if not is_safe_memory_id(memory_id):
+            return None  # an ID that names a path outside the store reads as not found
+        memory_id = memory_id.strip()
         for layer in MemoryLayer:
             path = self.base_path / layer.value / f"{memory_id}.json"
             if path.exists():
