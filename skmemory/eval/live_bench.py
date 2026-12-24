@@ -191,6 +191,15 @@ class LiveQuery:
     text: str
     gold: tuple[str, ...] = ()  # labelled queries: all gold ids; empty means (id,)
     near: tuple[str, ...] = ()  # near-duplicates of gold (LENIENT column only, never gold)
+    copies: tuple[str, ...] = ()  # ids holding this memory's exact text, scored as ``id`` itself
+
+    def canonical(self, ids: Sequence[str]) -> list[str]:
+        """``ids`` with every exact copy written as ``id``, once.
+
+        One memory in two layers is one answer. Listing both as gold would halve recall@5
+        whenever search shows one hit per promotion chain, which is what it is built to do.
+        """
+        return list(dict.fromkeys(self.id if i in self.copies else i for i in ids))
 
     @property
     def gold_ids(self) -> frozenset[str]:
@@ -341,7 +350,7 @@ def run_live(
                 last_embed = clock()
             t0 = clock()
             try:
-                got = list(arms[name](q.text))
+                got = q.canonical(arms[name](q.text))
                 err = None
             except Exception as exc:  # noqa: BLE001
                 got, err = [], type(exc).__name__
@@ -992,7 +1001,7 @@ def run(
     else:
         mems = sample_from_pg(pg, n, seed)
         copies = exact_copies(pg, mems)
-        queries = [replace(q, gold=copies.get(q.id, ())) for q in build_queries(mems)]
+        queries = [replace(q, copies=copies.get(q.id, ())) for q in build_queries(mems)]
     telemetry: dict = {}
     arms = build_arms(pg, age, sq, store, telemetry)
     names = [*ARMS, *ROUTE_ARMS] if routes else list(ARMS)
