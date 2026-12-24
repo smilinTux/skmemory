@@ -7,11 +7,28 @@ import json
 from pathlib import Path
 from typing import Any
 
+#: Characters a memory ID may never contain. An ID becomes a filename
+#: (``<layer>/<id>.json``, ``tombstones/<id>.json``), so a separator, a NUL or
+#: a glob metacharacter would let a caller name a file outside the store (or
+#: widen a conflict-copy glob). Every real ID is a UUID, a 12-hex short id or a
+#: slug such as ``session-1a00abe7-summary``.
+_UNSAFE_ID_CHARS = frozenset("/\\\0*?[]")
+
+
+def is_safe_memory_id(value: Any) -> bool:
+    """True if ``value`` can be used as a filename inside the memory store."""
+    if not isinstance(value, str):
+        return False
+    v = value.strip()
+    return bool(v) and not v.startswith(".") and not (_UNSAFE_ID_CHARS & set(v))
+
 
 def require_memory_id(value: Any) -> str:
-    """Return a normalized non-empty memory ID or raise ``ValueError``."""
+    """Return a normalized, path-safe memory ID or raise ``ValueError``."""
     if not isinstance(value, str) or not value.strip():
         raise ValueError("Memory ID cannot be empty or null")
+    if not is_safe_memory_id(value):
+        raise ValueError(f"Memory ID is not a valid filename: {value!r}")
     return value.strip()
 
 
