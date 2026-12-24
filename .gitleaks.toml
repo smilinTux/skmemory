@@ -55,6 +55,7 @@ description = "Telegram supergroup id. Use a zero padded placeholder, such as -1
 regex = '''-100[1-9][0-9]{9}\b'''
 keywords = ["-100"]
 [[rules.allowlists]]
-description = "The documentation example in SKILL.md."
+# Written as a pattern: a test refuses anything shaped like a real id in a tracked file.
+description = "The counting-digits example that older versions of SKILL.md used."
 regexTarget = "match"
-regexes = ['''-1001234567890''']
+regexes = ['''-100123456789[0]''']
