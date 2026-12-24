@@ -45,3 +45,16 @@ regexes = [
   '''idempotency_key["']?\s*[=:]\s*["'][A-Za-z0-9_.:-]{1,64}["']''',
   '''encryption_key_fingerprint["']?\s*[=:]\s*["'][A-Fa-f0-9]{40}["']''',
 ]
+
+# Real chat ids reached this public repo once and were removed by rewriting its
+# history on 2026-12-24. The scan walks every commit, so an old clone that pushes
+# the old history back turns this red.
+[[rules]]
+id = "telegram-supergroup-id"
+description = "Telegram supergroup id. Use a zero padded placeholder, such as -1000000000001."
+regex = '''-100[1-9][0-9]{9}\b'''
+keywords = ["-100"]
+[[rules.allowlists]]
+description = "The documentation example in SKILL.md."
+regexTarget = "match"
+regexes = ['''-1001234567890''']
