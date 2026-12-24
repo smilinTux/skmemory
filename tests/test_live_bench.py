@@ -316,3 +316,23 @@ def test_rust_arm_calls_rust_and_refuses_a_writable_engine(monkeypatch):
     Eng.writable = True
     with pytest.raises(lb.ReadOnlyViolation):
         lb.rust_arm(Store(), "/nowhere")
+
+
+def test_exact_copies_credit_the_promoted_copy_but_not_a_lookalike():
+    from types import SimpleNamespace
+
+    class Cur:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, sql, params):
+            assert params == ("a",)
+
+        def fetchall(self):
+            return [("s", "h1"), ("m", "h1"), ("other", "h2")]
+
+    pg = SimpleNamespace(agent="a", _connection=lambda: SimpleNamespace(cursor=Cur))
+    assert lb.exact_copies(pg, [("s", "t", "c")]) == {"s": ("s", "m")}
