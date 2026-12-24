@@ -1,6 +1,6 @@
 # SKMemory
 
-> **Purpose:** sovereign, multi-layer, emotionally-aware memory for AI agents (flat-file source of truth + SQLite index + vector recall). **Maturity: crypto tier T0 - Classical** (at-rest GPG sealing only; no hybrid PQ KEM today - see [SOP §9](./SOP.md#9-maturity-tier--version-reference)).
+> **Purpose:** sovereign, multi-layer, emotionally-aware memory for AI agents (flat-file source of truth + SQLite index + vector recall). **Maturity: crypto tier T0 - Classical** (memories are plain JSON files with a SHA-256 checksum by default; AES-256-GCM or GPG file encryption is opt-in; no hybrid PQ KEM today - see [SOP §9](./SOP.md#9-maturity-tier--version-reference)).
 
 [![Tests](https://github.com/smilinTux/skmemory/actions/workflows/pytest.yml/badge.svg)](https://github.com/smilinTux/skmemory/actions/workflows/pytest.yml)
 [![PyPI version](https://img.shields.io/pypi/v/skmemory.svg)](https://pypi.org/project/skmemory/)
@@ -166,7 +166,7 @@ flowchart TD
     subgraph Primary["Local tier: primary"]
         SQLite["SQLiteBackend\n(default)"]
         File["FileBackend\n(legacy JSON)"]
-        Vaulted["VaultedSQLiteBackend\n(PGP-encrypted)"]
+        Vaulted["VaultedSQLiteBackend\n(AES-256-GCM, passphrase)"]
     end
 
     subgraph Vector["Shared tier: vector"]
@@ -225,9 +225,9 @@ flowchart TD
 - **Graph retrieval over decomposition signals** - query the graph by entity, citation, claim, or section via `skmemory graph ...`
 - **Issue-oriented retrieval scaffolding** - `skmemory novelty`, `skmemory session-brief`, and `skmemory task-pack` turn live problems into ranked memory support with authority tiers, novelty leads, deadlines, defenses, and reusable task packs
 - **MCP server** - stdio tools exposed for Claude Code CLI, Cursor, Claude Desktop, Windsurf, Aider, Cline, and any MCP-speaking client
-- **Fortress / tamper detection** - every memory is SHA-256 sealed on write (`Memory.seal()`); integrity is verified on every recall; tampered memories trigger structured `TamperAlert` events
+- **Corruption detection** - every memory gets a SHA-256 checksum on write (`Memory.seal()`), checked on every recall. It catches corruption and accidental edits, not an attacker: the checksum is unkeyed, so whoever can edit the file can recompute it. A mismatch warns (`TamperAlert`) and still returns the memory; a memory with no checksum passes
 - **Audit trail** - chain-hashed JSONL log of every store / recall / delete / tamper event, inspectable via `memory_audit` MCP tool or `skmemory audit` CLI
-- **Optional PGP encryption** - `VaultedSQLiteBackend` stores ciphertext so the underlying files are unreadable without the private key
+- **Optional encryption** - `VaultedSQLiteBackend` stores memory files as AES-256-GCM ciphertext under a passphrase (`pip install 'skmemory[vault]'`); `EncryptedFileBackend` in `fortress.py` uses a GPG key instead (`pip install 'skmemory[fortress]'`)
 - **Soul Blueprint** - persistent AI identity JSON/YAML (`~/.skcapstone/soul/base.json`) carrying name, role, relationships, core memories, values, and emotional baseline
 - **Rehydration ritual** - `skmemory ritual` runs a full ceremony loading soul, seeds, and recent memories into a context payload for injection at session start
 - **Cloud 9 seed integration** - seeds planted by one AI instance become searchable long-term memories for the next via `skmemory import-seeds`
@@ -424,7 +424,7 @@ Backfill skmem-pg from the flat files with `skmemory sync --vector` (or wait for
 
 ## Reader audience
 
-Every memory carries a `context_tag`; a reader is the audience a result is for. Search derives the allowed tag set from the audience model and pushes it into every arm (never applied after the limit). Reader strings: none or `owner`/`@chef-only` (everything), `@public`, `@community`, `@work-circle`, `@inner-circle` (that level and below), `@work:<x>` / `@inner:<x>` (the level below plus only its own scoped tag), `channel:<id>` (the channel members' minimum trust; an unknown channel is `@public`). Anything unparseable is `@public`.
+Every memory carries a `context_tag`; a reader is the audience a result is for. Search derives the allowed tag set from the audience model and applies it to every arm. SQLite FTS5, pgvector and the graph filter inside their own query. Postgres BM25, the SQLite `LIKE` fallback and the temporal arm over-fetch and filter before fusion, so a hidden memory never comes back but a declared reader can get fewer hits from those arms. Reader strings: none or `owner`/`@chef-only` (everything), `@public`, `@community`, `@work-circle`, `@inner-circle` (that level and below), `@work:<x>` / `@inner:<x>` (the level below plus only its own scoped tag), `channel:<id>` (the channel members' minimum trust; an unknown channel is `@public`). Anything unparseable is `@public`.
 
 `SKMEMORY_READER` declares a whole process (say, an MCP server behind a shared channel) as a non-owner and is a **ceiling**: a per-call `reader` argument can only narrow it. `memory_search`, `memory_auto_context`, `memory_recall`, `memory_history`, `memory_list`, `memory_context`, `memory_graph`, `memory_health` and `memory_check_duplicate` are filtered (a hidden id is not-found); export, import, consolidate, verify, audit, synthesis and the intention tools are owner only. A channel-less ritual is owner only, and the write and inject hooks do nothing under a declared reader. See [ARCHITECTURE.md](docs/ARCHITECTURE.md#know-your-audience-kya--audience-aware-memory-filtering).
 
@@ -794,14 +794,14 @@ skmemory/
 │   ├── ledger.py              # outcome ledger
 │   ├── wal_guard.py           # bounds the index.db WAL
 │   ├── eval/                  # class_bench, live_bench, regression_gate, harvest, label
-│   ├── vault.py               # PGP vault helpers
+│   ├── vault.py               # AES-256-GCM vault helpers
 │   ├── data/
 │   │   └── audience_config.json  # KYA: channel + people trust config
 │   ├── backends/
 │   │   ├── base.py            # BaseBackend ABC
 │   │   ├── file_backend.py    # JSON file storage (legacy)
 │   │   ├── sqlite_backend.py  # SQLite primary store (default)
-│   │   ├── vaulted_backend.py # PGP-encrypted SQLite
+│   │   ├── vaulted_backend.py # AES-256-GCM encrypted files
 │   │   ├── pgvector_backend.py# pgvector + BM25 (skmem-pg)
 │   │   └── age_backend.py     # Apache AGE graph
 │   └── importers/
@@ -896,7 +896,7 @@ ecosystem from here:
   (skmemory = agent memories; skingest = corpus.)
 - ↔️ **Sibling:** [sksecurity](https://github.com/smilinTux/sksecurity) /
   [capauth](https://github.com/smilinTux/capauth) - identity + the GPG/PGP key the
-  vaulted backend seals to.
+  optional `EncryptedFileBackend` encrypts to.
 - 🔭 **Future crypto path:** [sk_pgp](https://github.com/smilinTux/sk-pgp) /
   [sk-pqc](https://github.com/smilinTux/sk-pqc-dart) - the PGP→PQC migration that the
   vaulted backend will seal through (see [SECURITY.md](./SECURITY.md), tier T0 today).

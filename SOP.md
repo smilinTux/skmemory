@@ -37,7 +37,7 @@ re-hydrate identity ("who was I?") before the first user message.
   (`mxbai-embed-large`, 1024-dim).
 - It does **not** manage the agent's identity keys - that is
   [capauth](https://github.com/smilinTux/capauth)/sksecurity. skmemory only *uses*
-  a GPG key to seal the vaulted backend at rest.
+  a GPG key for the optional `EncryptedFileBackend`.
 
 ---
 
@@ -64,7 +64,7 @@ flowchart TD
 
     subgraph L0["Local tier - index (always on)"]
         SQLite["SQLite index\n(SQLiteBackend · index.db)"]
-        Vaulted["VaultedSQLiteBackend\nPGP-sealed at rest"]
+        Vaulted["VaultedSQLiteBackend\nAES-256-GCM at rest"]
     end
 
     subgraph L1["Shared tier - skmem-pg (optional)"]
@@ -247,13 +247,11 @@ one local copy, replaced nightly, because it is derived. Restores follow [`docs/
 |---|---|---|---|
 | `skmemory/reconcile.py` (canonical; `deploy/skmem-pg/skmem_reconcile.py` and `scripts/skmem_reconcile.py` are thin shims into it) | Idempotent flat↔pg reconcile: backfill missing memories (embed + upsert, with a stub/shrink guard and the shared-id convergence fix), prune pg rows whose flat file is gone (guarded), re-embed NULL-vector rows. Rebuilds the derived `memories` cache from the Syncthing-synced flat JSON source of truth. `--dry-run` reports every count with zero writes. Invariant covered by `tests/test_reconcile_invariant.py`, `tests/test_reconcile_stub_and_shared_id_guard.py`, `tests/test_reconcile_dry_run.py`. | `SKAGENT`/argv[1] (`lumina`), `--dry-run`, `--force-stubs`, `EMBED_URL`, `EMBED_MODEL` (`mxbai-embed-large`) | daily |
 | [`deploy/ops/skmem-pg-backup.sh`](./deploy/ops/skmem-pg-backup.sh) | Daily `pg_dump -Fc` of the node-local skmem-pg container to the agent's `backups/` dir; retains the newest N. Fast-recovery path (seconds vs full re-embed) complementing the rebuild-from-source guarantee. | `SKAGENT` (`lumina`), `SKMEM_BACKUP_DIR`, `SKMEM_PG_CONTAINER` (`skmem-pg`), `SKMEM_PG_USER` (`postgres`), `SKMEM_PG_DB` (`skmemory`), `SKMEM_BACKUP_RETAIN` (`14`) | daily |
-| [`deploy/ops/skmem-health.sh`](./deploy/ops/skmem-health.sh) | Deterministic full-stack health probe (flat writes, SQLite index + functional query, skmem-pg reachability + functional vector/hybrid retrieval, backups lineage, skwhisper). Prints a `[PASS]/[WARN]/[FAIL]` digest, archives a dated report under `logs/skmem-health/`, persists run-over-run state, and fires `sk_alert` (deduped, 6h TTL) on WARN/FAIL. No LLM decides "healthy". | `SKAGENT` (`lumina`), `SKMEMORY_HEALTH_DSN` (node-local `localhost:5432`), `SKMEM_EMBED_URL`, `SKMEM_EMBED_MODEL`, `SKMEM_BACKUP_ROOT`, `SKALERT_LIB` (optional) | daily |
+| [`deploy/ops/skmem-health.sh`](./deploy/ops/skmem-health.sh) | Deterministic full-stack health probe (flat writes, SQLite index + functional query, skmem-pg reachability + functional vector/hybrid retrieval, backups lineage, skwhisper). Prints a `[PASS]/[WARN]/[FAIL]` digest, archives a dated report under `logs/skmem-health/`, persists run-over-run state, and fires `sk_alert` (deduped, 6h TTL) on WARN/FAIL. No LLM decides "healthy". | `SKAGENT` (`lumina`), `SKMEMORY_HEALTH_DSN` (else `SKMEMORY_PG_DSN`), `SKMEM_EMBED_URL`, `SKMEM_EMBED_MODEL`, `SKMEM_BACKUP_ROOT`, `SKALERT_LIB` (optional) | daily |
 
-**Secrets note.** No secret values are committed. The one credential-shaped default,
-`postgresql://postgres:skmemory@localhost:5432/skmemory`, is the node-local skmem-pg
-dev password already used throughout the repo (see `tests/test_reconcile_invariant.py`,
-`skmemory/backends/*`); it is not a production secret. Override it per node with
-`SKMEMORY_HEALTH_DSN`. See [`deploy/skmem-pg/README.md`](./deploy/skmem-pg/README.md)
+**Secrets note.** No secret values are committed, and no default DSN carries a password:
+set `SKMEMORY_PG_DSN` per node (or `SKMEMORY_HEALTH_DSN` for the probe alone), or use
+`~/.pgpass`. See [`deploy/skmem-pg/README.md`](./deploy/skmem-pg/README.md)
 for the skmem-pg image build (schema + extensions) and
 [SECURITY.md](./SECURITY.md) for the secret-handling rules.
 
@@ -351,9 +349,9 @@ source path, repair through a normal validated import if the payload is worth
 retaining, and never rename the quarantined payload directly into an active
 tier.
 
-- **Secret handling:** never inline a live secret. The vaulted backend seals memory
-  at rest to the agent's GPG key (`vault.py`); the passphrase is supplied via
-  gpg-agent, never stored in the repo or config. See [SECURITY.md](./SECURITY.md).
+- **Secret handling:** never inline a live secret. The vault backend encrypts memory
+  files with a passphrase the caller supplies (`vault.py`); it is never stored in the
+  repo or config. See [SECURITY.md](./SECURITY.md).
 
 ```bash
 skmemory snapshot "title" "content" --layer long-term --emotions joy --intensity 8
@@ -425,10 +423,9 @@ Full tool/flag reference: [README.md](./README.md) §MCP Tools and §Usage, and
 
 ## 9. Maturity-tier + Version reference
 
-- **Crypto maturity tier: T0 - Classical.** skmemory stores key material only in the
-  sense of **sealing memory at rest** via the operator's GPG key
-  (`VaultedSQLiteBackend`, `vault.py`) - classical OpenPGP (typically Ed25519/RSA +
-  AES-256). It performs **no** key exchange, KEM, or signature negotiation of its
+- **Crypto maturity tier: T0 - Classical.** Memories are plain JSON files by
+  default. Encryption at rest is opt-in: `VaultedSQLiteBackend` (`vault.py`, AES-256-GCM
+  from a passphrase) or `EncryptedFileBackend` (`fortress.py`, OpenPGP through GPG). It performs **no** key exchange, KEM, or signature negotiation of its
   own, so the agile/hybrid tiers (T1-T4) do not yet apply. A **hybrid PQ posture**
   (`HKDF(X25519 ‖ ML-KEM-768)`, FIPS 203) is **not** integrated today; the migration
   path is to seal via [sk_pgp](https://github.com/smilinTux/sk-pgp)/sk_pqc when the

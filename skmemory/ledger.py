@@ -40,6 +40,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .atomic_io import create_private
+
 logger = logging.getLogger(__name__)
 
 HALF_LIFE_DAYS = 90.0
@@ -149,6 +151,7 @@ class Ledger:
         self.dir.mkdir(parents=True, exist_ok=True)
         path = self._file(when)
         line = json.dumps(rec, separators=(",", ":")) + "\n"
+        create_private(path)
         with path.open("ab") as f:
             if f.tell() > 0:
                 with path.open("rb") as r:
@@ -206,6 +209,7 @@ class Ledger:
     # derived index -------------------------------------------------------
     def _conn(self) -> sqlite3.Connection:
         self.base_path.mkdir(parents=True, exist_ok=True)
+        create_private(self._db_path)
         c = sqlite3.connect(str(self._db_path), timeout=30)
         c.execute(
             "CREATE TABLE IF NOT EXISTS ledger_events (id TEXT PRIMARY KEY, skill TEXT, "

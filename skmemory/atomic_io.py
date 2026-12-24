@@ -29,6 +29,22 @@ import os
 import uuid
 from pathlib import Path
 
+#: Memories are private: files the store creates are owner-only, whatever the umask.
+PRIVATE_FILE_MODE = 0o600
+
+
+def create_private(path: str | os.PathLike[str]) -> None:
+    """Create ``path`` empty and owner-only when it does not exist.
+
+    Call it before ``sqlite3.connect`` so SQLite opens a private file (its
+    ``-wal`` and ``-shm`` copy the database's mode). ``O_EXCL`` never opens an
+    existing file, which matters: closing any other descriptor on a live
+    database drops this process's SQLite locks on it. Best effort: the open
+    that follows reports the real error.
+    """
+    with contextlib.suppress(OSError):
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, PRIVATE_FILE_MODE))
+
 
 def atomic_write_bytes(path: Path, data: bytes) -> None:
     """Durably write ``data`` to ``path``: atomic rename + fsync.
@@ -51,7 +67,7 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.parent / f".{path.name}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}"
 
-    fd = os.open(str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    fd = os.open(str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, PRIVATE_FILE_MODE)
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)

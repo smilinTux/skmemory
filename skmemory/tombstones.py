@@ -37,6 +37,8 @@ import os
 import time
 from pathlib import Path
 
+from .atomic_io import create_private
+
 TOMBSTONE_DIRNAME = "tombstones"
 
 
@@ -88,6 +90,7 @@ def write_tombstone(
         if agent:
             payload["agent"] = agent
         tmp = path.with_suffix(".json.tmp")
+        create_private(tmp)
         tmp.write_text(json.dumps(payload), encoding="utf-8")
         os.replace(tmp, path)
         return path

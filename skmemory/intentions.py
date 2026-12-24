@@ -61,7 +61,7 @@ except ImportError:  # pragma: no cover
     fcntl = None  # type: ignore[assignment]
 
 from . import wal_guard
-from .atomic_io import atomic_write_text
+from .atomic_io import atomic_write_text, create_private
 
 logger = logging.getLogger(__name__)
 
@@ -351,6 +351,7 @@ class IntentionStore:
     # -- index ---------------------------------------------------------
     def _db(self) -> sqlite3.Connection:
         if self._conn is None:
+            create_private(self._db_path)
             self._conn = sqlite3.connect(
                 str(self._db_path), check_same_thread=False, timeout=self._busy_ms / 1000
             )
