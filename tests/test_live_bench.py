@@ -278,3 +278,41 @@ def test_route_arms_appear_in_table_and_summary():
     for n in lb.ROUTE_ARMS:
         assert n in table
         assert res["arms"][n]["by_kind"]["all"]["recall@5"] == 1.0
+
+
+def test_swap_engines_alternates_only_when_both_run():
+    names = ["bm25_only", lb.CANDIDATE, lb.CANDIDATE_RUST]
+    assert lb._swap_engines(names) == ["bm25_only", lb.CANDIDATE_RUST, lb.CANDIDATE]
+    assert lb._swap_engines(lb.ARMS) == lb.ARMS
+
+
+def test_rust_arm_calls_rust_and_refuses_a_writable_engine(monkeypatch):
+    from types import SimpleNamespace
+
+    import pytest
+
+    from skmemory import shadow
+
+    calls = []
+
+    class Eng:
+        writable = False
+
+        def snapshot(self, *a):
+            if not self.writable:
+                raise RuntimeError("read-only")
+
+    class Store:
+        vector = None
+
+        def _rust_search(self, eng, q, limit, **kw):
+            calls.append((type(eng), q, limit, kw["record_access"], kw["reader"]))
+            return [SimpleNamespace(id="m1")]
+
+    monkeypatch.setattr(shadow._Engines, "get", classmethod(lambda cls, d, pg: Eng()))
+    arm, verdict = lb.rust_arm(Store(), "/nowhere")
+    assert verdict == "write refused"
+    assert arm("q") == ["m1"] and calls == [(Eng, "q", lb.LIMIT, False, None)]
+    Eng.writable = True
+    with pytest.raises(lb.ReadOnlyViolation):
+        lb.rust_arm(Store(), "/nowhere")
