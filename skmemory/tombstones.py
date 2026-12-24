@@ -52,7 +52,9 @@ def tombstone_dir(mem_dir: str | os.PathLike[str]) -> Path:
 
 
 def _tombstone_path(mem_dir: str | os.PathLike[str], memory_id: str) -> Path:
-    return tombstone_dir(mem_dir) / f"{memory_id}.json"
+    from .invalid_records import require_memory_id
+
+    return tombstone_dir(mem_dir) / f"{require_memory_id(memory_id)}.json"
 
 
 def write_tombstone(
@@ -69,8 +71,11 @@ def write_tombstone(
     persisted; the delete itself has already happened). Re-tombstoning an id is
     idempotent (the marker is simply rewritten).
     """
-    if not memory_id:
+    from .invalid_records import is_safe_memory_id
+
+    if not is_safe_memory_id(memory_id):
         return None
+    memory_id = memory_id.strip()
     try:
         d = tombstone_dir(mem_dir)
         d.mkdir(parents=True, exist_ok=True)
@@ -111,4 +116,6 @@ def load_tombstones(mem_dir: str | os.PathLike[str]) -> set[str]:
 
 def is_tombstoned(mem_dir: str | os.PathLike[str], memory_id: str) -> bool:
     """True if ``memory_id`` has a tombstone under ``mem_dir``."""
-    return bool(memory_id) and _tombstone_path(mem_dir, memory_id).exists()
+    from .invalid_records import is_safe_memory_id
+
+    return is_safe_memory_id(memory_id) and _tombstone_path(mem_dir, memory_id).exists()

@@ -24,6 +24,7 @@ Usage:
 
 from __future__ import annotations
 
+import glob
 import json
 import logging
 import os
@@ -463,6 +464,7 @@ def recall(ctx: click.Context, memory_id: str, reader: str | None, exact: bool) 
         from pathlib import Path
 
         from .agents import get_active_agent
+        from .invalid_records import is_safe_memory_id
 
         agent = get_active_agent()
         if agent is None:
@@ -477,7 +479,9 @@ def recall(ctx: click.Context, memory_id: str, reader: str | None, exact: bool) 
             tier_dir = mem_root / tier
             if not tier_dir.is_dir():
                 continue
-            for f in tier_dir.glob(f"{memory_id}*.json"):
+            if not is_safe_memory_id(memory_id):
+                break  # a prefix that names a path outside the store matches nothing
+            for f in tier_dir.glob(f"{glob.escape(memory_id)}*.json"):
                 memory = store.recall(f.stem, reader=reader)
                 if memory:
                     break
