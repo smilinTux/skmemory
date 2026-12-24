@@ -88,7 +88,11 @@ CANDIDATE = "candidate"
 #: SKMEM-P1-08: the production candidate run once per fusion route, on identical queries.
 ROUTES = ("lexical", "vector", "auto")
 ROUTE_ARMS = [f"candidate_{r}" for r in ROUTES]
-EMBEDDING_ARMS = frozenset({"vector_only", CANDIDATE, *ROUTE_ARMS})
+#: The same production search served by the Rust engine, on identical queries. A separate arm
+#: because SKMEMORY_ENGINE=rust does NOT reach this bench: the store refuses to hand a
+#: read-only SQLite subclass to Rust and would quietly measure Python twice.
+CANDIDATE_RUST = "candidate_rust"
+EMBEDDING_ARMS = frozenset({"vector_only", CANDIDATE, CANDIDATE_RUST, *ROUTE_ARMS})
 
 Arm = Callable[[str], "list[str]"]
 
@@ -293,6 +297,15 @@ def _rr(got: Sequence[str], gold: str | frozenset[str]) -> float:
     return 0.0
 
 
+def _swap_engines(arm_names: Sequence[str]) -> list[str]:
+    """``arm_names`` with the two engines exchanged, used on every other query so that
+    neither engine always runs second on a cache the other one warmed."""
+    other = {CANDIDATE: CANDIDATE_RUST, CANDIDATE_RUST: CANDIDATE}
+    if not set(other) <= set(arm_names):
+        return list(arm_names)
+    return [other.get(n, n) for n in arm_names]
+
+
 def run_live(
     arms: dict[str, Arm],
     queries: Sequence[LiveQuery],
@@ -312,9 +325,10 @@ def run_live(
     """
     rows: list[dict] = []
     last_embed = -1e9
-    for q in queries:
+    swapped = _swap_engines(arm_names)
+    for i, q in enumerate(queries):
         per: dict[str, dict] = {}
-        for name in arm_names:
+        for name in swapped if i % 2 else arm_names:
             if name == "fallback_chain":
                 continue
             if not alive.get(name, (False, "not wired"))[0]:
@@ -751,6 +765,40 @@ def verify_read_only(pg, age, sqlite_backend) -> dict:
     return report
 
 
+def rust_arm(store, memory_dir: str) -> tuple[Arm, str]:
+    """The Rust engine's ``MemoryStore`` search path, opened read-only.
+
+    Returns the arm and its guard verdict; raises when the engine accepts a write.
+    """
+    from skmemory import shadow
+
+    eng = shadow._Engines.get(memory_dir, pg=store.vector is not None)
+    try:
+        eng.snapshot("_skmem_ro_probe", "must be refused")
+    except Exception:  # noqa: BLE001 - whatever the binding raises, it did not write
+        verdict = "write refused"
+    else:
+        raise ReadOnlyViolation("the rust engine accepted a write")
+
+    def run_one(q: str) -> list[str]:
+        with retrieval_log.measurement():
+            mems = store._rust_search(
+                eng,
+                q,
+                LIMIT,
+                tags=None,
+                layer=None,
+                source=None,
+                context_tag=None,
+                record_access=False,
+                reader=None,
+                as_of=None,
+            )
+        return [m.id for m in mems]
+
+    return run_one, verdict
+
+
 class _NullWAL:
     """Stands in for the store's write-ahead log, which would mkdir under the agent home."""
 
@@ -901,6 +949,7 @@ def run(
     labelled: str | None = None,
     paraphrase: str | None = None,
     routes: bool = False,
+    rust: bool = False,
 ) -> dict:
     require_live()
     check_out_dir(out_dir)
@@ -925,6 +974,11 @@ def run(
         queries = build_queries(mems)
     telemetry: dict = {}
     arms = build_arms(pg, age, sq, store, telemetry)
+    names = [*ARMS, *ROUTE_ARMS] if routes else list(ARMS)
+    if rust:
+        arms[CANDIDATE_RUST], guards["rust"] = rust_arm(store, str(home))
+        alive[CANDIDATE_RUST] = (alive[CANDIDATE][0], "candidate served by skmem_core")
+        names.append(CANDIDATE_RUST)
     keep = os.environ.get("SKMEMORY_SEARCH_FUSION")
     os.environ["SKMEMORY_SEARCH_FUSION"] = "on"
     try:
@@ -933,7 +987,7 @@ def run(
             queries,
             alive=alive,
             embed_interval_s=embed_interval_s,
-            arm_names=[*ARMS, *ROUTE_ARMS] if routes else ARMS,
+            arm_names=names,
         )
     finally:
         if keep is None:
@@ -992,6 +1046,12 @@ def main() -> None:
         help="also run the candidate once per SKMEMORY_FUSION_ROUTE (lexical, vector, auto) "
         "on the same queries (SKMEM-P1-08)",
     )
+    p.add_argument(
+        "--rust",
+        action="store_true",
+        help="also run the candidate through the Rust engine (skmem_core), read-only, on the "
+        "same queries",
+    )
     p.add_argument("--embed-interval", type=float, default=DEFAULT_EMBED_INTERVAL_S)
     args = p.parse_args()
     res = run(
@@ -1003,6 +1063,7 @@ def main() -> None:
         labelled=args.labelled,
         paraphrase=args.paraphrase,
         routes=args.routes,
+        rust=args.rust,
     )
     meta = res["meta"]
     table = format_table(
