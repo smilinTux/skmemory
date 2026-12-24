@@ -113,7 +113,7 @@ class TestSnapshot:
         content = (
             "# Notice\n\n"
             "The Internal Revenue Service shall respond promptly under 26 U.S.C. § 6903. "
-            "Chef Casey therefore claims the filing is effective. "
+            "Chef Erin therefore claims the filing is effective. "
         ) * 20
         parent = store.snapshot(
             title="Long notice",

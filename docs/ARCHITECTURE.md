@@ -433,7 +433,7 @@ trust level fits through the gate.
 @chef-only (4)     - Intimate, private, full-trust (Chef ONLY)
 ```
 
-Scoped sub-tags like `@work:chiro` and `@work:swapseat` map to WORK_CIRCLE.
+Scoped sub-tags like `@work:client-c` and `@work:client-b` map to WORK_CIRCLE.
 Unknown tags default to CHEF_ONLY (conservative).
 
 ### Audience Resolution
@@ -450,7 +450,7 @@ flowchart TD
 ```
 
 The **least trusted person** in the room sets the ceiling. If a channel has
-Chef (level 4) and DavidRich (level 2), the effective ceiling is WORK_CIRCLE (2).
+Chef (level 4) and Alice (level 2), the effective ceiling is WORK_CIRCLE (2).
 
 ### Memory Access Check
 
@@ -485,7 +485,7 @@ sequenceDiagram
     participant AR as AudienceResolver
     participant Store as MemoryStore
 
-    Agent->>Ritual: ritual(channel_id="telegram:-1003785842091")
+    Agent->>Ritual: ritual(channel_id="telegram:-1000000000001")
     Ritual->>AR: resolve_audience(channel_id)
     AR-->>Ritual: AudienceProfile(min_trust=WORK_CIRCLE, excl={romantic,intimate})
 
@@ -511,20 +511,20 @@ Audience config lives at `skmemory/data/audience_config.json`:
 ```json
 {
   "channels": {
-    "telegram:1594678363": {
+    "telegram:0000000001": {
       "name": "Chef (personal DM)",
       "context_tag": "@chef-only",
       "members": ["Chef"]
     },
-    "-1003785842091": {
-      "name": "SKGentis Business",
-      "context_tag": "@work:skgentis",
-      "members": ["Chef", "JZ", "Luna"]
+    "-1000000000001": {
+      "name": "Client Group",
+      "context_tag": "@work:client-a",
+      "members": ["Chef", "Carol", "Dave"]
     }
   },
   "people": {
     "Chef": { "trust_level": 4, "never_share": [] },
-    "DavidRich": {
+    "Alice": {
       "trust_level": 2,
       "never_share": ["romantic", "intimate", "worship", "soul-content"]
     }

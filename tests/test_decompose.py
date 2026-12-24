@@ -12,7 +12,7 @@ Under 26 U.S.C. § 6903, the fiduciary relationship must be recognized.
 
 ## Demand
 
-Chef Casey and King Aster therefore claim the account is settled.
+Chef Erin and King Aster therefore claim the account is settled.
 UCC § 3-301 establishes holder rights in the instrument.
 """.strip()
 

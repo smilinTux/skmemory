@@ -150,12 +150,12 @@ function createSearchTool() {
     name: "skmemory_search",
     label: "SKMemory Search",
     description:
-      "Search stored memories by keyword. Use short keyword queries (1-3 words), NOT full sentences. Good: 'DavidRich SwapSeat'. Bad: 'what are we working on with DavidRich recently'. Words are matched independently — each word is searched separately and results containing more matching words rank higher.",
+      "Search stored memories by keyword. Use short keyword queries (1-3 words), NOT full sentences. Good: 'Alice ClientB'. Bad: 'what are we working on with Alice recently'. Words are matched independently — each word is searched separately and results containing more matching words rank higher.",
     parameters: {
       type: "object",
       required: ["query"],
       properties: {
-        query: { type: "string", description: "Short keywords to search for (1-3 words). Example: 'DavidRich project' or 'brother john'." },
+        query: { type: "string", description: "Short keywords to search for (1-3 words). Example: 'Alice project' or 'bob'." },
         limit: { type: "number", description: "Max results (default: 10)." },
       },
     },
@@ -268,7 +268,7 @@ function createSearchDeepTool() {
       type: "object",
       required: ["query"],
       properties: {
-        query: { type: "string", description: "Short keywords to search for (1-3 words). Example: 'SwapSeat chiro' or 'security audit'." },
+        query: { type: "string", description: "Short keywords to search for (1-3 words). Example: 'ClientB chiro' or 'security audit'." },
         limit: { type: "number", description: "Max results (default: 5)." },
       },
     },
@@ -457,9 +457,9 @@ const skmemoryPlugin = {
         "5. MEMORY: When asked about a person/project/event, call skmemory_search FIRST. Short keywords (1-3 words). Never guess.",
         "6. HONESTY: If a tool fails, say so. Don't make up what the result would have been.",
         "",
-        "Memory search: Use short keywords like 'DavidRich chiro', 'brother john', 'SwapSeat'. Call skmemory_recall with memory ID for full content.",
+        "Memory search: Use short keywords like 'Alice chiro', 'bob', 'ClientB'. Call skmemory_recall with memory ID for full content.",
         "",
-        "Project storage: DR Chiro AI → Nextcloud /davidrich-share/ (WebDAV via mcporter nextcloud-lumina). Always write DR Chiro content to Nextcloud.",
+        "Project storage: Client C AI → Nextcloud /client-share/ (WebDAV via mcporter nextcloud-lumina). Always write Client C content to Nextcloud.",
       ].join("\n");
 
       // ── Tiered injection: full ritual first message, slim context after ──

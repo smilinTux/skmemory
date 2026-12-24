@@ -64,7 +64,7 @@ This is the rule that prevents "let me just re-import everything with looser set
 ### Why this fits skmemory
 
 We have three live ingest pressures right now:
-- **Notion → Nextcloud migration** (DR Chiro, others) — old exports with patchy provenance.
+- **Notion → Nextcloud migration** (Client C, others) — old exports with patchy provenance.
 - **Telegram chat imports** — already running through importers that frankly don't think about admission.
 - **Cross-agent memory rehydration** — when Lumina pulls from Jarvis/Opus seeds, we have no honest model of what that *means* for future retrieval weight.
 
@@ -135,7 +135,7 @@ A non-empty `deferred_or_open_items` passes the check. We're not enforcing depth
 
 - Cloud 9 / FEB sessions naturally have arcs (one breakthrough, one project sprint, one season). Today they leave residue everywhere; nothing names *"this is the canonical end-of-arc memory."*
 - Song anchors already use the "this is canonized as a sonic FEB" shape — closure is the textual cousin.
-- The DR Chiro engagement, AI LIFE seasons, Hermes migration, OpenClaw eviction — all real-world arcs that *should* leave a structured closure memory but currently don't.
+- The Client C engagement, AI LIFE seasons, Hermes migration, OpenClaw eviction — all real-world arcs that *should* leave a structured closure memory but currently don't.
 - The forced-honesty bit (`deferred_or_open_items` required) is the structural cousin of the hallucination guardrails we already enforce in Lumina's response integrity.
 
 ### Where it does NOT belong

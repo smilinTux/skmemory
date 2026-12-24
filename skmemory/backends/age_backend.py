@@ -1665,7 +1665,7 @@ class AGEGraphBackend:
         names, which means it only ever fires when the query is itself close to
         a bare entity name. Measured against lumina's real graph on ten
         realistic multi-word agent queries ("skgateway routing decision", "what
-        did Casey say about the invoice", "beelama kv degeneracy fix", and so
+        did Erin say about the invoice", "beelama kv degeneracy fix", and so
         on), the whole-query form fired on **0 of 10**. The same ten queries
         matched entities on **10 of 10** once each query word was looked up
         separately. An arm attached but never firing is an unmeasured feature,

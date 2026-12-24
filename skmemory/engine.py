@@ -15,7 +15,7 @@ Fail-fast rules (never a silent fallback):
 
 Scope is never passed to Rust: Rust derives the reader ceiling from the process
 (``SKMEMORY_READER``) on every call, so the shim cannot widen it. The shim only
-supplies the packaged audience config path through ``SKMEMORY_AUDIENCE_CONFIG``
+supplies Python's audience config path through ``SKMEMORY_AUDIENCE_CONFIG``
 when the operator has not set one (Rust fails closed to ``@public`` without it).
 """
 
@@ -98,10 +98,14 @@ def rust_module() -> Any:
 
 
 def packaged_audience_config() -> Path:
-    """The audience config Python itself resolves (the packaged one unless patched)."""
+    """The audience config Python itself resolves, ignoring the env var the shim sets.
+
+    The operator's private file when installed, else the packaged placeholder
+    (:func:`audience.default_config_path`).
+    """
     from . import audience
 
-    return Path(audience._DEFAULT_CONFIG_PATH)
+    return audience.default_config_path(use_env=False)
 
 
 _set_by_shim: str | None = None
