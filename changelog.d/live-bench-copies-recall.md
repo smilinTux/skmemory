@@ -1,0 +1,1 @@
+Fixed the live bench recall for memories with exact copies: a promoted memory and its source are scored as one answer. Counting both as gold halved recall@5 whenever search showed one hit per promotion chain, as it should.

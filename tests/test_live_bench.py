@@ -336,3 +336,12 @@ def test_exact_copies_credit_the_promoted_copy_but_not_a_lookalike():
 
     pg = SimpleNamespace(agent="a", _connection=lambda: SimpleNamespace(cursor=Cur))
     assert lb.exact_copies(pg, [("s", "t", "c")]) == {"s": ("s", "m")}
+
+
+def test_a_returned_copy_scores_as_the_memory_itself():
+    q = lb.LiveQuery("s", "title", "t", copies=("s", "m"))
+    assert q.canonical(["x", "m", "s", "y"]) == ["x", "s", "y"]
+    arms = {n: (lambda _: ["x", "m"]) for n in lb.ARMS if n != "fallback_chain"}
+    res = lb.run_live(arms, [q], alive=ALIVE, embed_interval_s=0)
+    got = res["arms"]["candidate"]["by_kind"]["all"]
+    assert got["recall@5"] == 1.0 and got["mrr"] == 0.5
