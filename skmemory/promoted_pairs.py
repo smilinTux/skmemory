@@ -48,17 +48,28 @@ def collapse_promoted_pairs(rows: list[Any]) -> list[Any]:
         best rank any member of the chain had.
     """
     on_page = {m.id: m for m in rows}
+
+    def source(m: Any) -> Any:
+        """The on-page memory ``m`` was promoted from, or None."""
+        src = on_page.get(m.parent_id) if _is_open_promoted_copy(m) else None
+        # Promotion always lands in a higher layer. A child that did not move up is a
+        # chunk whose marker was lost (a 2026-10 restore left ~11,000 of them with a
+        # bare parent_id): collapsing it hides its text behind the parent.
+        if src is None or 0 <= _layer_rank(m) <= _layer_rank(src):
+            return None
+        return src
+
     copies: dict[str, list[Any]] = {}
     for m in rows:
-        if _is_open_promoted_copy(m):
-            copies.setdefault(m.parent_id, []).append(m)
+        if (src := source(m)) is not None:
+            copies.setdefault(src.id, []).append(m)
     if not copies:
         return rows
 
     def base(m: Any) -> str:
         seen = {m.id}
-        while _is_open_promoted_copy(m) and m.parent_id in on_page and m.parent_id not in seen:
-            m = on_page[m.parent_id]
+        while (src := source(m)) is not None and src.id not in seen:
+            m = src
             seen.add(m.id)
         return m.id
 
