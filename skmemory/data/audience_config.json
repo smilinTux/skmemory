@@ -1,12 +1,12 @@
 {
-  "_comment": "Know Your Audience (KYA) — audience configuration for Lumina.",
-  "_doc": "channels: map of channel_id → audience config. people: map of name → trust config.",
+  "_comment": "Know Your Audience (KYA): PLACEHOLDER with invented ids and names. Put your real config in ~/.skcapstone/config/audience_config.json (or an agent's config/ folder), never in this file.",
+  "_doc": "channels: map of channel_id to audience config. people: map of name to trust config.",
   "_trust_levels": {
-    "0": "@public — anyone",
-    "1": "@community — known community members",
-    "2": "@work-circle — professional collaborators",
-    "3": "@inner-circle — close friends / family",
-    "4": "@chef-only — Chef ONLY (intimate, private)"
+    "0": "@public - anyone",
+    "1": "@community - known community members",
+    "2": "@work-circle - professional collaborators",
+    "3": "@inner-circle - close friends / family",
+    "4": "@chef-only - Chef ONLY (intimate, private)"
   },
   "channels": {
     "telegram:0000000001": {

@@ -6,7 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from skmemory.audience import AudienceLevel, AudienceResolver, tag_to_level
+from skmemory.audience import (
+    _PACKAGED_CONFIG_PATH,
+    AudienceLevel,
+    AudienceResolver,
+    tag_to_level,
+)
 
 # ── AudienceLevel ordering ────────────────────────────────────────────────────
 
@@ -304,7 +309,7 @@ class TestFailClosedTrust:
         member. The packaged config has no unknown members and no missing
         levels, so the fail-closed helper must produce identical profiles.
         """
-        r = AudienceResolver()
+        r = AudienceResolver(_PACKAGED_CONFIG_PATH)
         cfg = r._config
         people = cfg["people"]
         assert cfg["channels"]
