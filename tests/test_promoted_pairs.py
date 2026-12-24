@@ -172,3 +172,22 @@ def test_store_search_returns_one_hit_for_a_promoted_memory(tmp_path, monkeypatc
     hits = store.search("microtubules tubulin", limit=5)
 
     assert [h.id for h in hits] == [copy.id]
+
+
+def test_an_unlabeled_chunk_in_its_parents_layer_is_not_a_promotion():
+    """A restore dropped the chunk marker from ~11,000 memories, leaving a bare parent_id.
+
+    Promotion always lands in a higher layer, so a child in its parent's own layer
+    was never promoted. Collapsing it showed the parent, often a 200 character
+    preview stub, and hid the chunk that held the text.
+    """
+    stub = Memory(id="p", title="t", content="preview")
+    chunk = Memory(id="c", title="t [chunk 1/2]", content="the real text", parent_id="p")
+    assert [m.id for m in collapse_promoted_pairs([stub, chunk])] == ["p", "c"]
+    assert [m.id for m in collapse_promoted_pairs([chunk, stub])] == ["c", "p"]
+
+
+def test_a_chunk_of_a_promoted_parent_keeps_its_slot_while_the_pair_collapses():
+    src, chunk = _mem("s"), Memory(id="c", title="c", content="x", parent_id="s")
+    copy = _mem("m", MemoryLayer.MID, parent="s")
+    assert [m.id for m in collapse_promoted_pairs([src, chunk, copy])] == ["m", "c"]

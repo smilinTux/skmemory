@@ -59,7 +59,7 @@ import time
 import urllib.parse
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from statistics import mean
 
@@ -939,6 +939,26 @@ def sample_from_pg(pg, n: int, seed: int) -> list[tuple[str, str, str]]:
     return out
 
 
+def exact_copies(pg, mems: Sequence[tuple[str, str, str]]) -> dict[str, tuple[str, ...]]:
+    """Sampled id -> every id holding the same title and content, itself included.
+
+    Promotion copies a memory up a layer and search shows one copy per chain, so asking
+    for the short-term original and getting its mid-term copy is the right answer. Before
+    this, one query in six scored such an answer as a miss (2026-12-24).
+    """
+    want = {mid for mid, _, _ in mems}
+    by_text: dict[str, list[str]] = {}
+    with pg._connection().cursor() as cur:
+        cur.execute(
+            "SELECT id, md5(coalesce(title, '') || chr(10) || coalesce(content, '')) "
+            "FROM memories WHERE agent=%s",
+            (pg.agent,),
+        )
+        for mid, digest in cur.fetchall():
+            by_text.setdefault(digest, []).append(mid)
+    return {m: tuple(ids) for ids in by_text.values() for m in ids if m in want}
+
+
 def run(
     *,
     out_dir: str,
@@ -971,7 +991,8 @@ def run(
         mems = []
     else:
         mems = sample_from_pg(pg, n, seed)
-        queries = build_queries(mems)
+        copies = exact_copies(pg, mems)
+        queries = [replace(q, gold=copies.get(q.id, ())) for q in build_queries(mems)]
     telemetry: dict = {}
     arms = build_arms(pg, age, sq, store, telemetry)
     names = [*ARMS, *ROUTE_ARMS] if routes else list(ARMS)
