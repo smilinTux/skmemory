@@ -29,11 +29,12 @@ import json
 import logging
 import os
 import sys
+from collections import Counter
 from pathlib import Path
 
 import click
 
-from . import __version__
+from . import __version__, voice
 from .ai_client import AIClient
 from .audience import resolve_reader
 from .backend_select import BackendInitError, enabled_vector_backends, resolve_pg_dsn
@@ -322,6 +323,16 @@ def cli(
 @click.option("--outcome", type=click.Choice(["success", "failure", "lesson"]), default=None)
 @click.option("--metadata-json", default=None, help="A JSON object merged into the metadata")
 @click.option(
+    "--voice",
+    "said_by",
+    type=click.Choice(["owner", "ours", "narrator", "other"]),
+    default=None,
+    help="Whose words this is (default narrator). owner and ours need --voice-quote",
+)
+@click.option("--voice-quote", default=None, help="The operator's exact words, checked")
+@click.option("--voice-ref", default=None, help="claude:<session id> or a memory id")
+@click.option("--voice-name", default=None, help="Who said it, for --voice other")
+@click.option(
     "--json", "as_json", is_flag=True, help="Print {id, layer, kind, outcome, source_tier} as JSON"
 )
 @click.pass_context
@@ -343,6 +354,10 @@ def snapshot(
     kind: str | None,
     outcome: str | None,
     metadata_json: str | None,
+    said_by: str | None,
+    voice_quote: str | None,
+    voice_ref: str | None,
+    voice_name: str | None,
     as_json: bool,
 ) -> None:
     """Take a polaroid -- capture a moment as a memory."""
@@ -357,6 +372,18 @@ def snapshot(
         if not isinstance(metadata, dict):
             raise click.BadParameter("must be a JSON object", param_hint="--metadata-json")
     store: MemoryStore = ctx.obj["store"]
+    said = voice.check_claim(
+        store,
+        content,
+        voice=said_by,
+        quote=voice_quote,
+        ref=voice_ref,
+        name=voice_name,
+        tier=source_tier,
+    )
+    if "voice_claim" in said:
+        click.echo(f"voice saved as narrator: {said['voice_claim']['why']}", err=True)
+    metadata = {**voice.strip(metadata), **said}
 
     emotional = EmotionalSnapshot(
         intensity=intensity,
@@ -399,6 +426,18 @@ def snapshot(
     click.echo(f"  Emotional: {memory.emotional.signature()}")
     if memory.metadata.get("decomposition"):
         click.echo(f"  Decomposed: {len(memory.metadata.get('chunk_memory_ids', []))} chunks")
+
+
+@cli.command("voices")
+@click.pass_context
+def voices(ctx: click.Context) -> None:
+    """Count memories by whose words they hold. Reads only."""
+    counts: Counter[tuple[str, str]] = Counter()
+    for memory, _path in ctx.obj["store"].primary._iter_flat_memories():
+        said = voice.voice_of(memory)
+        counts[said["voice"], said.get("voice_name", "")] += 1
+    for (kind, name), n in counts.most_common():
+        click.echo(f"{n:>8}  {kind:<9} {name}")
 
 
 @cli.command("ingest-file")

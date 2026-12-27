@@ -43,6 +43,7 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
 
+from . import voice
 from ._version import __version__
 from .audience import READER_ENV, resolve_reader
 from .backend_select import BackendInitError, requested_vector_backend, resolve_pg_dsn
@@ -181,6 +182,33 @@ async def list_tools() -> list[Tool]:
                     "source": {
                         "type": "string",
                         "description": "Where this memory came from (default: mcp).",
+                    },
+                    "voice": {
+                        "type": "string",
+                        "enum": ["owner", "ours", "narrator", "other"],
+                        "description": (
+                            "Whose words or decision this is, not who saves it. 'narrator' "
+                            "(default): your own note or summary. 'owner': the operator said or "
+                            "decided it; needs voice_quote, their exact words, also in content. "
+                            "'ours': worked out together and they agreed; needs voice_quote, the "
+                            "words they agreed with. 'other': someone else; needs voice_name. A "
+                            "quote that is not in the operator's message is saved as 'narrator'."
+                        ),
+                    },
+                    "voice_quote": {
+                        "type": "string",
+                        "description": "The operator's exact words, checked against their message.",
+                    },
+                    "voice_ref": {
+                        "type": "string",
+                        "description": (
+                            "Where they said it: 'claude:<session id>' (default: this session) "
+                            "or the id of a memory holding their message."
+                        ),
+                    },
+                    "voice_name": {
+                        "type": "string",
+                        "description": "Who said it, for voice 'other'.",
                     },
                 },
                 "required": ["title", "content"],
@@ -810,18 +838,32 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             tags = arguments.get("tags", [])
             source = arguments.get("source", "mcp")
             layer = _LAYER_MAP.get(layer_str, MemoryLayer.SHORT)
+            owner = resolve_reader(arguments.get("reader")).unrestricted
+            tier = tier_for_explicit_store(source, owner=owner)
+            # A declared reader is someone other than the operator: it cannot claim their voice.
+            said = voice.check_claim(
+                store,
+                content,
+                voice=arguments.get("voice") if owner else None,
+                quote=arguments.get("voice_quote"),
+                ref=arguments.get("voice_ref"),
+                name=arguments.get("voice_name"),
+                tier=tier,
+            )
             memory = store.snapshot(
                 title=title,
                 content=content,
                 layer=layer,
                 tags=tags,
                 source=source,
-                source_tier=tier_for_explicit_store(
-                    source, owner=resolve_reader(arguments.get("reader")).unrestricted
-                ),
+                source_tier=tier,
+                metadata=said,
                 reader=arguments.get("reader"),
             )
-            return _json_response({"memory_id": memory.id, "stored": True})
+            out = {"memory_id": memory.id, "stored": True, **voice.voice_of(memory)}
+            if "voice_claim" in said:
+                out["voice_refused"] = said["voice_claim"]["why"]
+            return _json_response(out)
 
         elif name == "memory_search":
             query = arguments["query"]
@@ -851,6 +893,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             rows = [
                 {
                     **_reader_memory_dict(store, m, reader),
+                    **voice.voice_of(m),
                     "superseded": m.id in sup,
                     "superseded_by": sup.get(m.id),
                 }

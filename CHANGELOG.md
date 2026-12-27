@@ -8,6 +8,15 @@
 
 ### Added
 
+- **Memories record whose words they hold (`skmemory/voice.py`).** Every new memory gets
+  `metadata.written_by` (the agent that saved it) and `metadata.voice`: `owner`, `ours`,
+  `narrator`, `other` or `unknown`. `memory_store` and `skmemory snapshot` can claim `owner` or
+  `ours` only with a quote that is found in the operator's own message (a Claude Code session
+  or one of their memories); otherwise the memory is saved as `narrator` and the reason is
+  returned. Older Telegram memories are not rewritten: their voice is read from the `sender:`
+  tag. `memory_search` rows show the voice and `skmemory voices` counts them. Search order does
+  not change. The operator's sender names go in the `voices` block of the audience config.
+
 - **CLI `snapshot` carries provenance; `recall` is exact and reader-aware on request.**
   `snapshot` gains `--source-tier`, `--source-ref`, `--kind`, `--outcome`,
   `--metadata-json` and `--json` (prints the stored id and its kind, outcome and tier),

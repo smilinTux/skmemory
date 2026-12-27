@@ -25,6 +25,7 @@ from . import decay as _decay
 from . import engine as _engine
 from . import retrieval_log, write_triage
 from . import shadow as _shadow
+from . import voice as _voice
 from .agents import get_agent_paths
 from .audience import ReaderScope, resolve_reader
 from .backends.base import BaseBackend
@@ -521,14 +522,16 @@ class MemoryStore:
         source_ref: str,
         tags: list[str] | None,
         metadata: dict | None,
+        source_tier: SourceTier | None = None,
     ) -> dict:
-        return prepare_metadata(
+        prepared = prepare_metadata(
             title=title,
             source=source,
             source_ref=source_ref,
             tags=tags,
             metadata=metadata,
         )
+        return _voice.stamp(prepared, source, tags, source_tier or tier_for_source(source))
 
     def register_pre_write_hook(self, hook: PreWriteHook) -> None:
         """Register an additional pre-write validation hook.
@@ -611,7 +614,7 @@ class MemoryStore:
         Returns:
             Memory: The stored memory with its assigned ID.
         """
-        metadata = self._enrich_metadata(title, source, source_ref, tags, metadata)
+        metadata = self._enrich_metadata(title, source, source_ref, tags, metadata, source_tier)
 
         # Dedup guard: check for existing memory with same content
         _content_hash = hashlib.sha256(content.encode()).hexdigest()[:16]
@@ -970,7 +973,7 @@ class MemoryStore:
         event_at: str | None = None,
     ) -> Memory:
         """Store a long-form document with decomposition-aware child chunks."""
-        metadata = self._enrich_metadata(title, source, source_ref, tags, metadata)
+        metadata = self._enrich_metadata(title, source, source_ref, tags, metadata, source_tier)
 
         decomposition = decompose_content(
             content,
