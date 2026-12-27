@@ -535,6 +535,23 @@ Audience config lives at `skmemory/data/audience_config.json`:
 }
 ```
 
+The optional `voices` block names the operator and the agent as message platforms show
+them, so `skmemory/voice.py` can tell whose words a memory holds:
+
+```json
+{
+  "voices": {
+    "owner": { "name": "chef", "senders": ["Their Telegram Name"] },
+    "narrators": { "ari": ["ari-bot"] }
+  }
+}
+```
+
+Without an owner, a message from anyone but the agent has the voice `unknown`. Sender
+names are display names, which other people can copy, so a voice derived from one is a
+record, not an access check. A transcript shows what was typed into a session, not who
+typed it: a prompt another agent sends into a session looks like the operator's.
+
 ### Reader scope on the search path
 
 The ritual uses channels; search uses a **reader**. `resolve_reader` turns a declared

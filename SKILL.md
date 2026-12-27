@@ -247,6 +247,12 @@ arms, each capped before the merge:
   temporal filter, but a closed record with a known superseder ranks below its open
   head (reorder only, nothing hidden), and results carry `superseded` and
   `superseded_by`. `skmemory history <id>` and `memory_history` show the chain.
+- **Voices.** Save the operator's own words or decisions with `voice: owner` and
+  `voice_quote` (their exact words, also in the content). Use `ours` with the words they
+  agreed with when you worked it out together, `other` with `voice_name` for someone
+  else, and nothing for your own notes. A quote that is not in their message is saved as
+  `narrator` and `voice_refused` says why. When answering from memory, say "you decided"
+  only for `owner`, "we worked out" for `ours`, and "I noted" for `narrator`.
 - **Source tiers and the cap.** Every memory has `source_tier`: `user-stated`,
   `tool-output`, `web` or `self-generated`. Fused search caps `web` and
   `self-generated` hits to floor(40 percent of the limit) slots WHEN higher-tier
